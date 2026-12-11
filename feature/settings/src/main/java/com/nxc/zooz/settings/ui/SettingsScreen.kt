@@ -13,9 +13,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nxc.zooz.core.logging.ZoozLogger
+import kotlinx.coroutines.launch
 import com.nxc.zooz.feature.settings.BuildConfig
 import com.nxc.zooz.container.model.BackupSnapshot
 import com.nxc.zooz.container.model.ProotConfig
@@ -55,6 +59,8 @@ fun SettingsScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val clipboardManager = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { effect ->
@@ -151,7 +157,15 @@ fun SettingsScreen(
 
             item { SectionLabel("Tentang ZOOZ") }
             item {
-                AboutCard()
+                AboutCard(
+                    onCopyLogs = {
+                        val logs = ZoozLogger.exportFormattedLogs()
+                        clipboardManager.setText(AnnotatedString(logs))
+                        coroutineScope.launch {
+                            snackbarHostState.showSnackbar("Log diagnostik telah disalin ke clipboard.")
+                        }
+                    }
+                )
             }
         }
     }
@@ -401,18 +415,27 @@ private fun BackupSnapshotCard(
 }
 
 @Composable
-private fun AboutCard() {
+private fun AboutCard(
+    onCopyLogs: () -> Unit
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text("ZOOZ Linux Environment", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text("Versi 0.1.0", style = MaterialTheme.typography.bodyMedium)
             Text("Menjalankan distribusi Linux di atas Android PRoot secara aman & efisien.", style = MaterialTheme.typography.bodySmall)
+
+            OutlinedButton(
+                onClick = onCopyLogs,
+                modifier = Modifier.align(Alignment.End)
+            ) {
+                Text("Salin Log Diagnostik")
+            }
         }
     }
 }

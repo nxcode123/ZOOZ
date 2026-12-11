@@ -5,18 +5,24 @@ build/
 *.aab
 *.dex
 *.class
+*.aar
 
 # Gradle files and cache
 .gradle/
 gradle-app.setting
+.gradle-cache/
 
-# Kotlin cache
+# Kotlin cache & build directories
 .kotlin/
+.kotlinc/
 
-# Rust / Cargo output
+# Rust / Cargo output & cache
 target/
 **/target/
+rust/target/
 **/.cargo/config.local.toml
+.cargo/registry/
+.cargo/git/
 
 # Android Studio / IntelliJ IDEA / JetBrains
 .idea/
@@ -25,6 +31,7 @@ target/
 *.iws
 captures/
 .fleet/
+.navigation/
 
 # C/C++ and NDK
 .externalNativeBuild/
@@ -47,6 +54,9 @@ reports/
 test-results/
 lint-results*
 *.hprof
+*.exec
+*.ic
+.jacoco/
 
 # Agent / Tooling artifacts
 .artifacts/
@@ -56,3 +66,4 @@ lint-results*
 Thumbs.db
 ehthumbs.db
 Desktop.ini
+*$

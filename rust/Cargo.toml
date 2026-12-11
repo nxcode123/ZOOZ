@@ -1,0 +1,5 @@
+[workspace]
+members = [
+    "zooz_backend"
+]
+resolver = "2"

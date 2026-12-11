@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ZOOZ</string>
+    <string name="wizard_title">ZOOZ OS Installer</string>
+    <string name="settings_title">Pengaturan ZOOZ</string>
+
+    <!-- Foreground service notification -->
+    <string name="fgs_channel_name">ZOOZ Terminal Session</string>
+    <string name="fgs_channel_description">Menjaga proses PRoot Linux &amp; instalasi rootfs tetap berjalan</string>
+    <string name="fgs_default_title">ZOOZ Terminal</string>
+    <string name="fgs_default_content">Sesi Linux PRoot aktif</string>
+    <string name="fgs_action_stop">Hentikan</string>
+
+    <!-- Navigation & common actions -->
+    <string name="action_back">Kembali</string>
+    <string name="action_next">Lanjut</string>
+    <string name="action_install_now">Pasang Sekarang</string>
+    <string name="action_retry_install">Ulangi Instalasi</string>
+    <string name="action_safe_mode_no_seccomp">Mode Aman (No Seccomp)</string>
+    <string name="action_open_terminal">Buka Terminal</string>
+    <string name="action_save">Simpan</string>
+    <string name="action_cancel">Batal</string>
+    <string name="action_confirm">Konfirmasi</string>
+    <string name="action_delete">Hapus</string>
+    <string name="action_restore">Restore</string>
+    <string name="action_create_backup">Buat Backup</string>
+    <string name="action_reset_rootfs">Reset Rootfs</string>
+    <string name="action_send">Kirim</string>
+    <string name="action_copy_log">Salin Log</string>
+    <string name="action_rename_session">Ganti Nama Sesi</string>
+
+    <!-- Terminal screen -->
+    <string name="terminal_input_hint">Ketik perintah Linux…</string>
+    <string name="terminal_copied">Teks disalin ke clipboard</string>
+    <string name="terminal_new_session">Sesi Baru</string>
+    <string name="terminal_menu">Menu</string>
+    <string name="terminal_rootfs_missing_title">Rootfs belum terpasang</string>
+    <string name="terminal_rootfs_missing_desc">Jalankan Setup Wizard untuk memasang sistem Linux.</string>
+
+    <!-- Extra keys bar -->
+    <string name="key_ctrl">CTRL</string>
+    <string name="key_alt">ALT</string>
+    <string name="key_esc">ESC</string>
+    <string name="key_tab">TAB</string>
+    <string name="key_pgup">PgUp</string>
+    <string name="key_pgdn">PgDn</string>
+    <string name="key_home">Home</string>
+    <string name="key_end">End</string>
+
+    <!-- Session tab bar -->
+    <string name="session_close">Tutup sesi %1$s</string>
+    <string name="session_count_badge">%1$d sesi aktif</string>
+
+    <!-- Console log viewer -->
+    <string name="log_waiting">Menunggu log proses…</string>
+    <string name="log_header">LOG</string>
+
+    <!-- Stepper header -->
+    <string name="step_indicator">Langkah %1$d dari %2$d</string>
+
+    <!-- Settings -->
+    <string name="settings_section_rootfs">Rootfs</string>
+    <string name="settings_section_config">Konfigurasi PRoot &amp; Akun</string>
+    <string name="settings_section_backup">Snapshot Backup</string>
+    <string name="settings_app_version">Versi Aplikasi</string>
+    <string name="settings_reset_confirm_title">Reset Rootfs</string>
+    <string name="settings_reset_confirm_msg">Seluruh direktori rootfs aktif akan dihapus dan sesi terminal akan dihentikan. Lanjutkan?</string>
+
+    <!-- Wizard steps -->
+    <string name="wizard_step_system_check">Cek Sistem &amp; Izin</string>
+    <string name="wizard_step_select_archive">Pilih Arsip Rootfs</string>
+    <string name="wizard_step_system_config">Konfigurasi Sistem &amp; Akun</string>
+    <string name="wizard_step_review">Ringkasan Instalasi</string>
+    <string name="wizard_step_install">Proses Instalasi Rootfs</string>
+    <string name="wizard_step_boot_verify">Verifikasi Boot PRoot</string>
+
+    <!-- Boot verify -->
+    <string name="boot_retry">Uji Ulang Boot PRoot</string>
+    <string name="boot_status_testing">Menguji…</string>
+    <string name="boot_status_ok">Berhasil</string>
+    <string name="boot_status_failed">Gagal</string>
+    <string name="boot_status_waiting">Menunggu</string>
+</resources>

@@ -1,0 +1,15 @@
+<resources>
+    <!--
+        ZOOZ uses a pure Compose + Material3 dark theme.
+        The XML theme is only applied to the Window/Activity before Compose takes over.
+        We use Theme.Material3.Dark.NoActionBar so the system window background matches
+        our near-black canvas and no ActionBar is inflated.
+    -->
+    <style name="Theme.ZOOZ" parent="Theme.Material3.Dark.NoActionBar">
+        <!-- Window background matches TerminalCanvasBg so there is no flash on launch -->
+        <item name="android:windowBackground">@color/zooz_window_bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

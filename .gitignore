@@ -1,0 +1,58 @@
+# Built binaries and build outputs
+build/
+**/build/
+*.apk
+*.aab
+*.dex
+*.class
+
+# Gradle files and cache
+.gradle/
+gradle-app.setting
+
+# Kotlin cache
+.kotlin/
+
+# Rust / Cargo output
+target/
+**/target/
+**/.cargo/config.local.toml
+
+# Android Studio / IntelliJ IDEA / JetBrains
+.idea/
+*.iml
+*.ipr
+*.iws
+captures/
+.fleet/
+
+# C/C++ and NDK
+.externalNativeBuild/
+.cxx/
+cmake-build-*/
+
+# Local configuration and secrets
+local.properties
+secrets.properties
+*.keystore
+*.jks
+*.p12
+*.key
+.env
+.env.*
+
+# Logs, Reports, and Diagnostics
+*.log
+reports/
+test-results/
+lint-results*
+*.hprof
+
+# Agent / Tooling artifacts
+.artifacts/
+
+# OS generated files
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini

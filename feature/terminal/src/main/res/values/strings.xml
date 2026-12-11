@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="terminal_copied">Teks disalin ke clipboard</string>
+    <string name="terminal_input_hint">Ketik perintah terminal...</string>
+    <string name="action_send">Kirim</string>
+</resources>

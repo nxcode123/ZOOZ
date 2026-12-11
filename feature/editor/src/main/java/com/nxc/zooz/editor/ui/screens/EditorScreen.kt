@@ -1,0 +1,681 @@
+package com.nxc.zooz.editor.ui.screens
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.Build
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.WrapText
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nxc.zooz.editor.data.settings.EditorSettingsStore
+import com.nxc.zooz.editor.domain.model.AutoSaveMode
+import com.nxc.zooz.editor.domain.model.EditorFileNode
+import com.nxc.zooz.editor.domain.model.ExplorerRootMode
+import com.nxc.zooz.editor.domain.model.EditorUiEffect
+import com.nxc.zooz.editor.domain.model.FilePropertiesInfo
+import com.nxc.zooz.editor.ui.components.EditorMoreAction
+import com.nxc.zooz.editor.ui.components.ExplorerSidebar
+import com.nxc.zooz.editor.ui.components.SoraEditorView
+import com.nxc.zooz.editor.ui.dialogs.*
+import com.nxc.zooz.editor.ui.sheets.OpenTabsSheet
+import com.nxc.zooz.editor.ui.theme.EditorTheme
+import io.github.rosemoe.sora.widget.CodeEditor
+import io.github.rosemoe.sora.widget.EditorSearcher
+import java.io.File
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EditorScreen(
+    viewModel: EditorViewModel,
+    onBack: () -> Unit,
+    onOpenTerminalHere: (linuxPath: String) -> Unit,
+    onRunInTerminal: (containerId: String, command: String) -> Unit,
+    onOpenTerminal: () -> Unit = {},
+    onOpenBrowser: () -> Unit = {},
+    onOpenEditorSettings: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
+
+    val editorSettings by EditorSettingsStore.getInstance(context).settingsState.collectAsStateWithLifecycle()
+    val currentTheme = remember(editorSettings.themeId) {
+        EditorTheme.entries.firstOrNull { it.id == editorSettings.themeId } ?: EditorTheme.DRACULA
+    }
+    var moreExpanded by remember { mutableStateOf(false) }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var newFileName by remember { mutableStateOf("") }
+    var newFolderName by remember { mutableStateOf("") }
+    var showExitDialog by remember { mutableStateOf(false) }
+    var showGoToLineDialog by remember { mutableStateOf(false) }
+    var currentLine by remember { mutableStateOf(1) }
+    var currentCol by remember { mutableStateOf(1) }
+
+    // Editor CodeEditor instance reference for undo/redo/wordwrap/search/symbol insertion
+    var editorInstance by remember { mutableStateOf<CodeEditor?>(null) }
+
+    // Dialog states for context menu actions
+    var contextMenuNode by remember { mutableStateOf<EditorFileNode?>(null) }
+    var showContextMenu by remember { mutableStateOf(false) }
+
+    var showRenameDialog by remember { mutableStateOf(false) }
+    var renameInput by remember { mutableStateOf("") }
+
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
+    var showPropertiesDialog by remember { mutableStateOf(false) }
+    var propertiesInfo by remember { mutableStateOf<FilePropertiesInfo?>(null) }
+
+    var showTabsSheet by remember { mutableStateOf(false) }
+
+    // Keep Screen On
+    val localView = LocalView.current
+    DisposableEffect(localView, editorSettings.keepScreenOn) {
+        localView.keepScreenOn = editorSettings.keepScreenOn
+        onDispose {
+            localView.keepScreenOn = false
+        }
+    }
+
+    // Auto-Save ON_PAUSE observer
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, editorSettings.autoSaveMode) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                if (editorSettings.autoSaveMode == AutoSaveMode.ON_TAB_OR_PAUSE) {
+                    viewModel.saveActiveFile(context)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // Refresh file list when showHiddenFiles changes
+    LaunchedEffect(editorSettings.showHiddenFiles) {
+        viewModel.refreshCurrentDirectory(context)
+    }
+
+    // Collect effects from ViewModel
+    LaunchedEffect(viewModel) {
+        viewModel.effects.collectLatest { effect ->
+            when (effect) {
+                is EditorUiEffect.ShowSnackbar -> {
+                    snackbarHostState.showSnackbar(effect.message)
+                }
+                is EditorUiEffect.RunInTerminal -> {
+                    onRunInTerminal(effect.containerId, effect.command)
+                }
+            }
+        }
+    }
+
+    // Media mount/unmount listener for USB OTG
+    DisposableEffect(context) {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_MEDIA_MOUNTED)
+            addAction(Intent.ACTION_MEDIA_UNMOUNTED)
+            addAction(Intent.ACTION_MEDIA_EJECT)
+            addDataScheme("file")
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, intent: Intent) {
+                viewModel.refreshOtgVolumes(c)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
+        viewModel.refreshOtgVolumes(context)
+        onDispose {
+            context.unregisterReceiver(receiver)
+        }
+    }
+
+    val safLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            viewModel.setSafTreeUri(context, uri)
+        }
+    }
+
+    BackHandler {
+        showExitDialog = true
+    }
+
+    if (uiState.pendingBinaryFileNode != null) {
+        BinaryFileDialog(
+            node = uiState.pendingBinaryFileNode,
+            onDismiss = { viewModel.dismissBinaryPrompt() },
+            onForceOpen = { viewModel.forceOpenPendingBinary(context) }
+        )
+    }
+
+    if (showGoToLineDialog) {
+        GoToLineDialog(
+            initialLine = currentLine,
+            onDismiss = { showGoToLineDialog = false },
+            onGoToLine = { targetLine ->
+                editorInstance?.jumpToLine(targetLine - 1)
+                showGoToLineDialog = false
+            }
+        )
+    }
+
+    if (showExitDialog) {
+        ExitDialog(
+            onDismiss = { showExitDialog = false },
+            onConfirm = {
+                showExitDialog = false
+                onBack()
+            }
+        )
+    }
+
+    if (showCreateDialog) {
+        CreateFileDialog(
+            fileName = newFileName,
+            onValueChange = { newFileName = it },
+            onDismiss = {
+                newFileName = ""
+                showCreateDialog = false
+            },
+            onCreate = {
+                if (newFileName.isNotBlank()) {
+                    viewModel.createNewFile(context, newFileName)
+                    newFileName = ""
+                    showCreateDialog = false
+                }
+            }
+        )
+    }
+
+    if (showCreateFolderDialog) {
+        CreateFolderDialog(
+            folderName = newFolderName,
+            onValueChange = { newFolderName = it },
+            onDismiss = {
+                newFolderName = ""
+                showCreateFolderDialog = false
+            },
+            onCreate = {
+                if (newFolderName.isNotBlank()) {
+                    viewModel.createFolder(newFolderName, context = context)
+                    newFolderName = ""
+                    showCreateFolderDialog = false
+                }
+            }
+        )
+    }
+
+    if (showRenameDialog && contextMenuNode != null) {
+        RenameDialog(
+            node = contextMenuNode,
+            renameInput = renameInput,
+            onValueChange = { renameInput = it },
+            onDismiss = { showRenameDialog = false },
+            onSave = {
+                if (renameInput.isNotBlank() && contextMenuNode != null) {
+                    viewModel.renameNode(contextMenuNode!!, renameInput, context)
+                    showRenameDialog = false
+                }
+            }
+        )
+    }
+
+    if (showDeleteDialog && contextMenuNode != null) {
+        DeleteDialog(
+            node = contextMenuNode,
+            onDismiss = { showDeleteDialog = false },
+            onDelete = {
+                contextMenuNode?.let { viewModel.deleteNode(it, context) }
+                showDeleteDialog = false
+            }
+        )
+    }
+
+    if (showPropertiesDialog && propertiesInfo != null) {
+        PropertiesDialog(
+            info = propertiesInfo,
+            isContainerRoot = uiState.rootMode == ExplorerRootMode.CONTAINER,
+            onToggleExecutable = {
+                contextMenuNode?.let { node ->
+                    viewModel.toggleExecutable(node)
+                    propertiesInfo = viewModel.buildProperties(node)
+                }
+            },
+            onDismiss = { showPropertiesDialog = false }
+        )
+    }
+
+    if (showTabsSheet) {
+        OpenTabsSheet(
+            tabs = uiState.tabs,
+            activeTabPath = uiState.activeTabPath,
+            onSelectTab = { filePath ->
+                viewModel.selectTab(filePath, context)
+            },
+            onCloseTab = { filePath ->
+                viewModel.closeTab(filePath)
+            },
+            onCloseTabs = { tabIds ->
+                viewModel.closeTabs(tabIds)
+            },
+            onCloseOthers = { keepPath ->
+                viewModel.closeOtherTabs(keepPath)
+            },
+            onCloseAll = {
+                viewModel.closeAllTabs()
+            },
+            onMoveTab = { from, to ->
+                viewModel.moveTab(from, to)
+            },
+            onDismiss = {
+                showTabsSheet = false
+            }
+        )
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = drawerState.isOpen,
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = Color(0xFF0B0E14),
+                modifier = Modifier.width(300.dp)
+            ) {
+                ExplorerSidebar(
+                    containerName = uiState.containerName,
+                    currentDirPath = uiState.currentDirPath,
+                    rootfsPath = uiState.rootfsPath,
+                    rootMode = uiState.rootMode,
+                    files = uiState.files,
+                    clipboard = uiState.clipboard,
+                    otgVolumes = uiState.otgVolumes,
+                    selectedOtgRoot = uiState.selectedOtgRoot,
+                    isUsingSafOtg = uiState.isUsingSafOtg,
+                    onSwitchRoot = { mode -> viewModel.switchExplorerRoot(mode, context) },
+                    onRefreshOtg = { viewModel.refreshOtgVolumes(context) },
+                    onOpenSafTree = { safLauncher.launch(null) },
+                    onNavigateUp = { viewModel.navigateUp(context) },
+                    onCreateFile = { showCreateDialog = true },
+                    onCreateFolder = { showCreateFolderDialog = true },
+                    onPaste = { viewModel.pasteInto(uiState.currentDirPath, context) },
+                    onClearClipboard = { viewModel.clearClipboard() },
+                    onNodeClick = { node ->
+                        if (node.isDirectory) {
+                            if (node.isSaf && node.documentUriString != null) {
+                                viewModel.navigateToSafDir(context, Uri.parse(node.documentUriString))
+                            } else {
+                                viewModel.navigateToDir(context, File(node.absolutePath))
+                            }
+                        } else {
+                            viewModel.openFile(context, node)
+                            scope.launch { drawerState.close() }
+                        }
+                    },
+                    onNodeLongPress = { node ->
+                        contextMenuNode = node
+                        showContextMenu = true
+                    },
+                    contextMenuNode = contextMenuNode,
+                    showContextMenu = showContextMenu,
+                    onDismissContextMenu = { showContextMenu = false },
+                    onOpenTerminalHere = { node ->
+                        if (node.isSaf || node.absolutePath.startsWith("content://")) {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Terminal tidak didukung pada folder SAF")
+                            }
+                        } else {
+                            val targetDir = if (node.isDirectory) node.absolutePath else File(node.absolutePath).parentFile?.absolutePath ?: uiState.currentDirPath
+                            val linuxPath = viewModel.toLinuxPath(targetDir)
+                            showContextMenu = false
+                            scope.launch {
+                                drawerState.close()
+                                onOpenTerminalHere(linuxPath)
+                            }
+                        }
+                    },
+                    onCopy = { node -> viewModel.copyToClipboard(node) },
+                    onCut = { node -> viewModel.cutToClipboard(node) },
+                    onRename = { node ->
+                        contextMenuNode = node
+                        renameInput = node.name
+                        showRenameDialog = true
+                    },
+                    onCopyPath = { node ->
+                        val linuxPath = viewModel.toLinuxPath(node.absolutePath)
+                        clipboardManager.setText(AnnotatedString(linuxPath))
+                        Toast.makeText(context, "Disalin: $linuxPath", Toast.LENGTH_SHORT).show()
+                    },
+                    onProperties = { node ->
+                        contextMenuNode = node
+                        propertiesInfo = viewModel.buildProperties(node)
+                        showPropertiesDialog = true
+                    },
+                    onDelete = { node ->
+                        contextMenuNode = node
+                        showDeleteDialog = true
+                    }
+                )
+            }
+        }
+    ) {
+        Scaffold(
+            modifier = modifier.fillMaxSize(),
+            containerColor = Color(0xFF282A36),
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color(0xFF161B22),
+                        titleContentColor = Color(0xFFE6EDF3),
+                        navigationIconContentColor = Color(0xFFE6EDF3),
+                        actionIconContentColor = Color(0xFFE6EDF3)
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = { showExitDialog = true }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
+                        }
+                    },
+                    title = {
+                        Column {
+                            val activeTab = uiState.activeTab
+                            Text(
+                                text = (activeTab?.fileName ?: "ZOOZ Editor") + if (activeTab?.isDirty == true) " *" else "",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = uiState.containerName.ifBlank { "Container" },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xFF8B949E),
+                                maxLines = 1
+                            )
+                        }
+                    },
+                    actions = {
+                        if (uiState.tabs.isNotEmpty()) {
+                            val countText = if (uiState.tabs.size > 99) "99+" else uiState.tabs.size.toString()
+                            IconButton(onClick = { showTabsSheet = true }) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .border(
+                                            width = 1.5.dp,
+                                            color = Color(0xFF8B949E),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = countText,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = if (countText.length > 2) 9.sp else 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFE6EDF3)
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = "Explorer")
+                        }
+                        IconButton(
+                            onClick = { viewModel.saveActiveFile(context) },
+                            enabled = uiState.activeTab?.isDirty == true
+                        ) {
+                            Icon(
+                                Icons.Rounded.Save,
+                                contentDescription = "Simpan",
+                                tint = if (uiState.activeTab?.isDirty == true) Color(0xFF00E5CC) else Color(0xFF8B949E)
+                            )
+                        }
+                        IconButton(onClick = { moreExpanded = true }) {
+                            Icon(Icons.Rounded.MoreVert, contentDescription = "Menu")
+                        }
+                        EditorMoreAction(
+                            expanded = moreExpanded,
+                            onDismissRequest = { moreExpanded = false },
+                            onRunInTerminal = { viewModel.runActiveFileInTerminal(context) },
+                            onFindReplace = {
+                                editorInstance?.let { ed ->
+                                    try {
+                                        if (ed.searcher.hasQuery()) {
+                                            ed.searcher.gotoNext()
+                                        } else {
+                                            ed.searcher.search("TODO", EditorSearcher.SearchOptions(true, false))
+                                        }
+                                    } catch (e: Exception) {
+                                        e.printStackTrace()
+                                    }
+                                }
+                            },
+                            onUndo = {
+                                if (editorInstance?.canUndo() == true) {
+                                    editorInstance?.undo()
+                                }
+                            },
+                            onRedo = {
+                                if (editorInstance?.canRedo() == true) {
+                                    editorInstance?.redo()
+                                }
+                            },
+                            wordWrapEnabled = editorSettings.wordWrap,
+                            onToggleWordWrap = {
+                                EditorSettingsStore.getInstance(context).update { it.copy(wordWrap = !it.wordWrap) }
+                            },
+                            onOpenTerminal = onOpenTerminal,
+                            onOpenBrowser = onOpenBrowser,
+                            onOpenEditorSettings = onOpenEditorSettings,
+                            isEnabled = uiState.activeTab != null
+                        )
+                    }
+                )
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    val activeTab = uiState.activeTab
+                    if (activeTab != null) {
+                        SoraEditorView(
+                            filePath = activeTab.filePath,
+                            content = activeTab.content,
+                            theme = currentTheme,
+                            onContentChange = { newText ->
+                                viewModel.onContentChanged(activeTab.filePath, newText, context)
+                            },
+                            onCursorChanged = { line, col ->
+                                currentLine = line
+                                currentCol = col
+                            },
+                            onEditorReady = { editor ->
+                                editorInstance = editor
+                                editor.isWordwrap = editorSettings.wordWrap
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Pilih file dari Explorer untuk mulai mengedit",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFF8B949E)
+                            )
+                        }
+                    }
+                }
+
+                // Slim Status Bar at the bottom
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = Color(0xFF161B22),
+                    tonalElevation = 2.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                onClick = { showGoToLineDialog = true },
+                                shape = RoundedCornerShape(4.dp),
+                                color = Color(0xFF21262D)
+                            ) {
+                                Text(
+                                    text = "Ln $currentLine, Col $currentCol",
+                                    color = Color(0xFF8B949E),
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+
+                            val ext = uiState.activeTab?.fileName?.substringAfterLast('.', "")?.uppercase()?.ifBlank { "TXT" } ?: "TXT"
+                            Text(
+                                text = ext,
+                                color = Color(0xFF8B949E),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Text(
+                                text = "UTF-8",
+                                color = Color(0xFF8B949E),
+                                fontSize = 11.sp
+                            )
+                        }
+
+                        Surface(
+                            onClick = {
+                                EditorSettingsStore.getInstance(context).update { it.copy(wordWrap = !it.wordWrap) }
+                            },
+                            shape = RoundedCornerShape(4.dp),
+                            color = if (editorSettings.wordWrap) Color(0xFF238636) else Color(0xFF21262D)
+                        ) {
+                            Text(
+                                text = "WRAP",
+                                color = if (editorSettings.wordWrap) Color.White else Color(0xFF8B949E),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Custom Symbol Bar
+                if (editorSettings.showSymbolBar) {
+                    LazyRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF161B22))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        items(editorSettings.customSymbols) { symbol ->
+                            Surface(
+                                onClick = {
+                                    val textToInsert = if (symbol.equals("TAB", ignoreCase = true)) {
+                                        if (editorSettings.useSpacesForTab) {
+                                            " ".repeat(editorSettings.tabSize)
+                                        } else {
+                                            "\t"
+                                        }
+                                    } else {
+                                        symbol
+                                    }
+                                    editorInstance?.insertText(textToInsert, textToInsert.length)
+                                },
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFF21262D)
+                            ) {
+                                Text(
+                                    text = symbol,
+                                    color = Color(0xFFE6EDF3),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

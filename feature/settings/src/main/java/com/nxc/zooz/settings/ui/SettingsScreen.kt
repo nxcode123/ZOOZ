@@ -26,8 +26,8 @@ import com.nxc.zooz.container.model.ProotConfig
 import com.nxc.zooz.container.model.RootfsState
 import com.nxc.zooz.container.model.UserAccountConfig
 import com.nxc.zooz.core.components.BadgeSeverity
-import com.nxc.zooz.core.components.ConfirmActionDialog
 import com.nxc.zooz.core.components.StatusBadge
+import com.nxc.zooz.core.components.ZoozConfirmDialog
 import com.nxc.zooz.core.theme.TopBarEndColor
 import com.nxc.zooz.core.theme.TopBarStartColor
 import java.text.SimpleDateFormat
@@ -72,7 +72,7 @@ fun SettingsScreen(
     }
 
     uiState.pendingDeleteSnapshot?.let { target ->
-        ConfirmActionDialog(
+        ZoozConfirmDialog(
             title = "Hapus Backup",
             message = "Hapus snapshot backup \"${target.displayName}\"?",
             confirmLabel = "Hapus",

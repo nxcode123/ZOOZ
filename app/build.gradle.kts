@@ -108,15 +108,18 @@ dependencies {
 }
 
 tasks.register("buildRustBackend") {
-    val rustDir = project.layout.projectDirectory.dir("../rust/zooz_backend")
+    val crateDir = project.layout.projectDirectory.dir("../native/crates/zooz-backend")
+    val workspaceTargetDir = project.layout.projectDirectory.dir("../native/target")
     val jniArm64Dir = project.layout.projectDirectory.dir("../core/nativebridge/src/main/jniLibs/arm64-v8a")
     val jniArmv7Dir = project.layout.projectDirectory.dir("../core/nativebridge/src/main/jniLibs/armeabi-v7a")
 
     doLast {
-        println("Checking Rust backend sources at: ${rustDir.asFile.absolutePath}")
+        println("Checking Rust backend sources at: ${crateDir.asFile.absolutePath}")
 
-        val targetArm64So = rustDir.file("target/aarch64-linux-android/release/libzooz_backend.so").asFile
-        val targetArmv7So = rustDir.file("target/armv7-linux-androideabi/release/libzooz_backend.so").asFile
+        val targetArm64So = workspaceTargetDir.file("aarch64-linux-android/release/libzooz_backend.so").asFile
+            .takeIf { it.exists() } ?: crateDir.file("target/aarch64-linux-android/release/libzooz_backend.so").asFile
+        val targetArmv7So = workspaceTargetDir.file("armv7-linux-androideabi/release/libzooz_backend.so").asFile
+            .takeIf { it.exists() } ?: crateDir.file("target/armv7-linux-androideabi/release/libzooz_backend.so").asFile
 
         val jniArm64So = jniArm64Dir.file("libzooz_backend.so").asFile
         val jniArmv7So = jniArmv7Dir.file("libzooz_backend.so").asFile

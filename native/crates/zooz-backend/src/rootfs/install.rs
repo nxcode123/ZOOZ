@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 
 pub fn post_install_configure(rootfs_dir: &Path) -> std::io::Result<()> {
-    crate::jni_bridge::dispatch_diagnostic_log("INFO", "Rootfs", "Configuring rootfs (resolv.conf, hosts, apt sandbox, sources.list)...");
+    crate::ffi::dispatch_diagnostic_log("INFO", "Rootfs", "Configuring rootfs (resolv.conf, hosts, apt sandbox, sources.list)...");
     // 1. Pastikan DNS tersedia agar apt/curl langsung terhubung ke internet
     let resolv = rootfs_dir.join("etc/resolv.conf");
     if let Some(parent) = resolv.parent() {
@@ -83,7 +83,7 @@ pub fn install_rootfs<P: AsRef<Path>>(archive_path: P, target_dir: P) -> Result<
     crate::rootfs::archive::extract_rootfs_archive(archive, target)?;
     post_install_configure(target)?;
 
-    crate::jni_bridge::dispatch_diagnostic_log(
+    crate::ffi::dispatch_diagnostic_log(
         "INFO",
         "Rootfs",
         &format!("Rootfs successfully installed at {:?}", target),

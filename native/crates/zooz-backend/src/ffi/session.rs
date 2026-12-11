@@ -1,0 +1,228 @@
+use super::jni::{dispatch_closed, dispatch_viewport_updated, CALLBACK_OBJ, JVM};
+use crate::session::runner::{close_session, resize_session, start_session, write_input};
+use jni::objects::{JClass, JObject, JString};
+use jni::sys::{jbyteArray, jint};
+use jni::JNIEnv;
+use std::collections::HashMap;
+
+#[no_mangle]
+pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_ZoozNativeBridge_nativeInit(
+    mut env: JNIEnv,
+    _class: JClass,
+    callback: JObject,
+) -> jint {
+    if let Ok(vm) = env.get_java_vm() {
+        let _ = JVM.set(vm);
+    }
+    if !callback.is_null() {
+        if let Ok(global) = env.new_global_ref(callback) {
+            let _ = CALLBACK_OBJ.set(global);
+        }
+    }
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_ZoozNativeBridge_startSession(
+    mut env: JNIEnv,
+    _class: JClass,
+    session_id: JString,
+    executable: JString,
+    argv: jni::objects::JObjectArray,
+    envp_keys: jni::objects::JObjectArray,
+    envp_vals: jni::objects::JObjectArray,
+    working_dir: JString,
+    cols: jint,
+    rows: jint,
+) -> jint {
+    let s_id: String = match env.get_string(&session_id) {
+        Ok(s) => s.into(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            return -1;
+        }
+    };
+    let exec: String = match env.get_string(&executable) {
+        Ok(s) => s.into(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            return -2;
+        }
+    };
+    let w_dir: String = match env.get_string(&working_dir) {
+        Ok(s) => s.into(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            return -3;
+        }
+    };
+
+    let mut args_vec = Vec::new();
+    if !argv.is_null() {
+        if let Ok(argc) = env.get_array_length(&argv) {
+            for i in 0..argc {
+                if let Ok(obj) = env.get_object_array_element(&argv, i) {
+                    if !obj.is_null() {
+                        let jstr: JString = obj.into();
+                        if let Ok(s) = env.get_string(&jstr) {
+                            args_vec.push(String::from(s));
+                        } else {
+                            let _ = env.exception_clear();
+                        }
+                    }
+                } else {
+                    let _ = env.exception_clear();
+                }
+            }
+        } else {
+            let _ = env.exception_clear();
+        }
+    }
+
+    let mut env_map = HashMap::new();
+    if !envp_keys.is_null() && !envp_vals.is_null() {
+        let keys_len = env.get_array_length(&envp_keys).unwrap_or(0);
+        let vals_len = env.get_array_length(&envp_vals).unwrap_or(0);
+        let env_count = keys_len.min(vals_len);
+        for i in 0..env_count {
+            if let (Ok(k_obj), Ok(v_obj)) = (
+                env.get_object_array_element(&envp_keys, i),
+                env.get_object_array_element(&envp_vals, i),
+            ) {
+                if !k_obj.is_null() && !v_obj.is_null() {
+                    let k_str: JString = k_obj.into();
+                    let v_str: JString = v_obj.into();
+                    if let (Ok(k), Ok(v)) = (env.get_string(&k_str), env.get_string(&v_str)) {
+                        env_map.insert(String::from(k), String::from(v));
+                    } else {
+                        let _ = env.exception_clear();
+                    }
+                }
+            } else {
+                let _ = env.exception_clear();
+            }
+        }
+    }
+
+    let on_viewport = move |s_id: String, viewport_json: String| {
+        dispatch_viewport_updated(&s_id, &viewport_json);
+    };
+
+    let on_closed = move |s_id: String, exit_code: i32| {
+        dispatch_closed(&s_id, exit_code);
+    };
+
+    let result = start_session(
+        s_id,
+        exec,
+        args_vec,
+        env_map,
+        w_dir,
+        cols as u16,
+        rows as u16,
+        on_viewport,
+        on_closed,
+    );
+
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+
+    match result {
+        Ok(pid) => pid,
+        Err(_) => -4,
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_ZoozNativeBridge_writeInput(
+    mut env: JNIEnv,
+    _class: JClass,
+    session_id: JString,
+    data: jbyteArray,
+) -> jint {
+    let s_id: String = match env.get_string(&session_id) {
+        Ok(s) => s.into(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            return -1;
+        }
+    };
+    let bytes = match env.convert_byte_array(data) {
+        Ok(b) => b,
+        Err(_) => {
+            let _ = env.exception_clear();
+            return -2;
+        }
+    };
+
+    let res = match write_input(&s_id, &bytes) {
+        Ok(_) => 0,
+        Err(_) => -3,
+    };
+
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+
+    res
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_ZoozNativeBridge_resizeTerminal(
+    mut env: JNIEnv,
+    _class: JClass,
+    session_id: JString,
+    cols: jint,
+    rows: jint,
+    xpixel: jint,
+    ypixel: jint,
+) -> jint {
+    let s_id: String = match env.get_string(&session_id) {
+        Ok(s) => s.into(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            return -1;
+        }
+    };
+
+    let res = match resize_session(&s_id, cols as u16, rows as u16, xpixel as u16, ypixel as u16) {
+        Ok(_) => 0,
+        Err(_) => -2,
+    };
+
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+
+    res
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_ZoozNativeBridge_closeSession(
+    mut env: JNIEnv,
+    _class: JClass,
+    session_id: JString,
+) -> jint {
+    let s_id: String = match env.get_string(&session_id) {
+        Ok(s) => s.into(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            return -1;
+        }
+    };
+
+    let res = match close_session(&s_id) {
+        Ok(_) => 0,
+        Err(_) => -2,
+    };
+
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_clear();
+    }
+
+    res
+}

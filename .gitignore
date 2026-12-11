@@ -19,12 +19,11 @@ gradle-app.setting
 # Rust / Cargo output & cache
 target/
 **/target/
-rust/target/
 **/.cargo/config.local.toml
 .cargo/registry/
 .cargo/git/
 
-# Android Studio / IntelliJ IDEA / JetBrains
+# Android Studio / IntelliJ IDEA / Editors
 .idea/
 *.iml
 *.ipr
@@ -32,10 +31,12 @@ rust/target/
 captures/
 .fleet/
 .navigation/
+.vscode/
 
 # C/C++ and NDK
 .externalNativeBuild/
 .cxx/
+**/cxx/
 cmake-build-*/
 
 # Local configuration and secrets
@@ -56,14 +57,20 @@ lint-results*
 *.hprof
 *.exec
 *.ic
+*.trace
 .jacoco/
 
 # Agent / Tooling artifacts
 .artifacts/
 
-# OS generated files
+# OS generated & editor backup files
 .DS_Store
 Thumbs.db
 ehthumbs.db
 Desktop.ini
 *$
+*~
+*.swp
+*.swo
+*.bak
+*.tmp

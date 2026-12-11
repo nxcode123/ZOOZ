@@ -36,7 +36,7 @@ pub fn configure_desktop_environment(config: &DesktopSessionConfig) -> HashMap<S
         envs.insert("PULSE_SERVER".to_string(), "127.0.0.1:4713".to_string());
     }
 
-    crate::jni_bridge::dispatch_diagnostic_log(
+    crate::ffi::dispatch_diagnostic_log(
         "INFO",
         "Desktop",
         &format!("Configured desktop environment for display {}", config.display),
@@ -46,7 +46,7 @@ pub fn configure_desktop_environment(config: &DesktopSessionConfig) -> HashMap<S
 }
 
 pub fn start_desktop() -> Result<()> {
-    crate::jni_bridge::dispatch_diagnostic_log(
+    crate::ffi::dispatch_diagnostic_log(
         "INFO",
         "Desktop",
         "Desktop session environment helper initialized.",

@@ -26,7 +26,7 @@ pub fn allocate_pty(cols: u16, rows: u16) -> Result<PtyPair, String> {
         }
         Err(e) => {
             let msg = format!("Failed to allocate PTY: {e}");
-            crate::jni_bridge::dispatch_diagnostic_log("ERROR", "PTY", &msg);
+            crate::ffi::dispatch_diagnostic_log("ERROR", "PTY", &msg);
             Err(msg)
         }
     }
@@ -51,7 +51,7 @@ pub fn resize_pty(master_fd: RawFd, cols: u16, rows: u16, xpixel: u16, ypixel: u
         if res < 0 {
             let err = std::io::Error::last_os_error();
             let msg = format!("TIOCSWINSZ ioctl failed: {err}");
-            crate::jni_bridge::dispatch_diagnostic_log("WARN", "PTY", &msg);
+            crate::ffi::dispatch_diagnostic_log("WARN", "PTY", &msg);
             return Err(msg);
         }
     }

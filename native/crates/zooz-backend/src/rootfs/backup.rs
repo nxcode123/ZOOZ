@@ -21,7 +21,7 @@ pub fn create_backup<P: AsRef<Path>>(rootfs_dir: P, output_archive_path: P) -> R
         std::fs::create_dir_all(parent)?;
     }
 
-    crate::jni_bridge::dispatch_diagnostic_log(
+    crate::ffi::dispatch_diagnostic_log(
         "INFO",
         "Backup",
         &format!("Creating backup of {:?} into {:?}", root, out_path),
@@ -39,7 +39,7 @@ pub fn create_backup<P: AsRef<Path>>(rootfs_dir: P, output_archive_path: P) -> R
         .finish()
         .map_err(|e| ZoozError::Archive(format!("Failed to finish backup archive: {e}")))?;
 
-    crate::jni_bridge::dispatch_diagnostic_log(
+    crate::ffi::dispatch_diagnostic_log(
         "INFO",
         "Backup",
         &format!("Backup created successfully at {:?}", out_path),

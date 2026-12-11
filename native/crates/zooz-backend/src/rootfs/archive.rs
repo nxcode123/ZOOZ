@@ -29,7 +29,7 @@ pub fn extract_rootfs_archive<P: AsRef<Path>>(archive_path: P, target_dir: P) ->
         .unwrap_or_default()
         .to_lowercase();
 
-    crate::jni_bridge::dispatch_diagnostic_log(
+    crate::ffi::dispatch_diagnostic_log(
         "INFO",
         "Archive",
         &format!("Extracting {:?} to {:?}", archive_path, target_dir),
@@ -55,7 +55,7 @@ pub fn extract_rootfs_archive<P: AsRef<Path>>(archive_path: P, target_dir: P) ->
 
     match unpack_result {
         Ok(_) => {
-            crate::jni_bridge::dispatch_diagnostic_log(
+            crate::ffi::dispatch_diagnostic_log(
                 "INFO",
                 "Archive",
                 &format!("Extraction completed for {:?}", archive_path),
@@ -99,7 +99,7 @@ fn unpack_with_fallback<R: std::io::Read>(
                         || e.to_string().contains("link");
 
                     if is_link_error {
-                        crate::jni_bridge::dispatch_diagnostic_log(
+                        crate::ffi::dispatch_diagnostic_log(
                             "WARN",
                             "Archive",
                             &format!("Hardlink blocked by SELinux, deferred to copy fallback: {:?}", path),
@@ -140,7 +140,7 @@ fn unpack_with_fallback<R: std::io::Read>(
                         let _ = std::fs::set_permissions(&dest_path, std::fs::Permissions::from_mode(mode));
                     }
                 }
-                crate::jni_bridge::dispatch_diagnostic_log(
+                crate::ffi::dispatch_diagnostic_log(
                     "INFO",
                     "Archive",
                     &format!("Hardlink fallback copied: {:?} -> {:?}", target_path, dest_path),

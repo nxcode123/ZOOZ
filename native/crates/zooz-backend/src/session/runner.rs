@@ -1,4 +1,4 @@
-use crate::pty::{allocate_pty, resize_pty};
+use crate::sys::pty::{allocate_pty, resize_pty};
 use crate::terminal::{AnsiHandler, TerminalGrid};
 use libc::{dup2, ioctl, setsid, SIGKILL, SIGTERM, TIOCSCTTY};
 use nix::sys::wait::{waitpid, WaitStatus};
@@ -63,7 +63,7 @@ where
             let msg = format!("fork failed: {err}");
             libc::close(master_fd);
             libc::close(slave_fd);
-            crate::jni_bridge::dispatch_diagnostic_log("ERROR", "Session", &msg);
+            crate::ffi::dispatch_diagnostic_log("ERROR", "Session", &msg);
             return Err(msg);
         }
 
@@ -100,7 +100,7 @@ where
 
         // Parent process
         libc::close(slave_fd);
-        crate::jni_bridge::dispatch_diagnostic_log("INFO", "Session", &format!("Session {} started (pid {}, exec: {})", session_id, pid, executable));
+        crate::ffi::dispatch_diagnostic_log("INFO", "Session", &format!("Session {} started (pid {}, exec: {})", session_id, pid, executable));
 
         let is_running = Arc::new(AtomicBool::new(true));
         let grid = Arc::new(Mutex::new(TerminalGrid::new(cols as usize, rows as usize)));
@@ -199,7 +199,7 @@ where
                 format!("Session {} terminated with exit code {}", s_id_wait, exit_code)
             };
             let level = if exit_code == 0 { "INFO" } else { "ERROR" };
-            crate::jni_bridge::dispatch_diagnostic_log(level, "Session", &log_msg);
+            crate::ffi::dispatch_diagnostic_log(level, "Session", &log_msg);
 
             is_running_wait.store(false, Ordering::SeqCst);
             remove_session(&s_id_wait);

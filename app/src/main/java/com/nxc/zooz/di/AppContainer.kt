@@ -16,6 +16,7 @@ import com.nxc.zooz.core.proot.ProotCommandBuilder
 import com.nxc.zooz.data.nativebridge.NativePtyBridge
 import com.nxc.zooz.gui.data.audio.GuiAudioPlayer
 import com.nxc.zooz.gui.data.environment.GuiEnvironmentDetector
+import com.nxc.zooz.gui.data.environment.GuiEnvironmentInstaller
 import com.nxc.zooz.gui.data.server.GuiServerManager
 import com.nxc.zooz.gui.data.settings.GuiConfigStore
 import com.nxc.zooz.terminal.data.repository.TerminalSessionRepositoryImpl
@@ -99,6 +100,16 @@ class AppContainer(private val context: Context) {
     val guiEnvironmentDetector: GuiEnvironmentDetector by lazy {
         GuiEnvironmentDetector(
             rootfsRepository = rootfsRepository,
+            dispatchers = dispatchers
+        )
+    }
+
+    val guiEnvironmentInstaller: GuiEnvironmentInstaller by lazy {
+        GuiEnvironmentInstaller(
+            rootfsRepository = rootfsRepository,
+            configRepository = configRepository,
+            prootCommandBuilder = prootCommandBuilder,
+            guiEnvironmentDetector = guiEnvironmentDetector,
             dispatchers = dispatchers
         )
     }

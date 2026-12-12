@@ -92,8 +92,47 @@ class RootfsRepositoryImpl(
             if (dir.exists()) {
                 initializer.ensureProotAptCompatibility(dir)
             }
+            touchContainer(containerId)
         }
         return container
+    }
+
+    override suspend fun touchContainer(containerId: String) {
+        withContext(ioDispatcher) {
+            ensureContainersLoaded()
+            mutex.withLock {
+                val list = containersFlow.value
+                val index = list.indexOfFirst { it.id == containerId }
+                if (index != -1) {
+                    val current = list[index]
+                    val updatedContainer = current.copy(lastUsedAt = System.currentTimeMillis())
+                    val newList = list.toMutableList()
+                    newList[index] = updatedContainer
+                    writeMetadataLocked(newList)
+                    containersFlow.value = newList
+                }
+            }
+        }
+    }
+
+    private fun detectInstalledDesktop(rootfsDir: File): String? {
+        val desktopChecks = listOf(
+            "usr/bin/startxfce4" to "XFCE4",
+            "usr/bin/startlxde" to "LXDE",
+            "usr/bin/lxsession" to "LXDE",
+            "usr/bin/mate-session" to "MATE",
+            "usr/bin/openbox-session" to "Openbox",
+            "usr/bin/startplasma-x11" to "KDE Plasma",
+            "usr/bin/gnome-session" to "GNOME"
+        )
+        return desktopChecks.firstOrNull { File(rootfsDir, it.first).exists() }?.second
+    }
+
+    private suspend fun getUserShellLabel(containerId: String): String {
+        val userConfig = runCatching { configRepository.getUserAccountConfigForContainer(containerId) }.getOrDefault(UserAccountConfig())
+        val userStr = if (userConfig.loginAsRoot) "root" else userConfig.username
+        val shellStr = userConfig.shellPath
+        return "$userStr ($shellStr)"
     }
 
     override fun generateContainerId(distroName: String): String {
@@ -205,13 +244,21 @@ class RootfsRepositoryImpl(
 
         val moved = legacyRootfsDir.renameTo(newRootfsDir)
         val finalPath = if (moved) newRootfsDir.absolutePath else legacyRootfsDir.absolutePath
+        val rootfsDirFile = File(finalPath)
+        val distro = OsReleaseParser.parse(rootfsDirFile) ?: "Ubuntu 26.04"
+        val desktop = detectInstalledDesktop(rootfsDirFile)
+        val userShell = "root (/bin/bash)"
 
         val migratedContainer = ProotContainer(
             id = defaultId,
-            name = "Ubuntu/26",
-            distroLabel = "Proot • BusyBox",
+            name = distro,
+            distroLabel = distro,
             architecture = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a",
-            rootfsPath = finalPath
+            rootfsPath = finalPath,
+            createdAt = System.currentTimeMillis(),
+            lastUsedAt = System.currentTimeMillis(),
+            installedDesktop = desktop,
+            userShellLabel = userShell
         )
 
         val list = listOf(migratedContainer)
@@ -227,14 +274,23 @@ class RootfsRepositoryImpl(
             val list = mutableListOf<ProotContainer>()
             for (i in 0 until jsonArray.length()) {
                 val obj = jsonArray.getJSONObject(i)
+                val rootfsPath = obj.getString("rootfsPath")
+                val rootfsDir = File(rootfsPath)
+                val distro = OsReleaseParser.parse(rootfsDir) ?: obj.optString("distroLabel").takeIf { !it.isNullOrBlank() } ?: "Ubuntu 26.04"
+                val desktop = obj.optString("installedDesktop").takeIf { it.isNotBlank() && it != "null" } ?: detectInstalledDesktop(rootfsDir)
+                val userShell = obj.optString("userShellLabel").takeIf { it.isNotBlank() && it != "null" } ?: "root (/bin/bash)"
+
                 list.add(
                     ProotContainer(
                         id = obj.getString("id"),
                         name = obj.getString("name"),
-                        distroLabel = obj.getString("distroLabel"),
+                        distroLabel = distro,
                         architecture = obj.getString("architecture"),
-                        rootfsPath = obj.getString("rootfsPath"),
-                        createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        rootfsPath = rootfsPath,
+                        createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                        lastUsedAt = obj.optLong("lastUsedAt", 0L),
+                        installedDesktop = desktop,
+                        userShellLabel = userShell
                     )
                 )
             }
@@ -252,6 +308,9 @@ class RootfsRepositoryImpl(
                 put("architecture", c.architecture)
                 put("rootfsPath", c.rootfsPath)
                 put("createdAt", c.createdAt)
+                put("lastUsedAt", c.lastUsedAt)
+                put("installedDesktop", c.installedDesktop ?: "")
+                put("userShellLabel", c.userShellLabel)
             }
             jsonArray.put(obj)
         }
@@ -316,8 +375,8 @@ class RootfsRepositoryImpl(
             else notes.add("libproot.so tidak ditemukan di ${paths.nativeLibsDir.absolutePath}")
         }
         if (!hasLoader) {
-            if (isEmulator) notes.add("load-libproot.so tidak ada (Emulator terdeteksi: mode kompatibel/simulasi aktif)")
-            else notes.add("load-libproot.so tidak ditemukan di ${paths.nativeLibsDir.absolutePath}")
+            if (isEmulator) notes.add("libload-libproot.so tidak ada (Emulator terdeteksi: mode kompatibel/simulasi aktif)")
+            else notes.add("libload-libproot.so tidak ditemukan di ${paths.nativeLibsDir.absolutePath}")
         }
         if (!hasBusybox) notes.add("libbusybox.so opsional tidak ditemukan (beberapa applet fallback ke rootfs)")
         if (freeBytes < 512L * 1024L * 1024L) {
@@ -489,16 +548,23 @@ class RootfsRepositoryImpl(
             return@flow
         }
 
-        val distroNameStr = OsReleaseParser.parse(targetRootfsDir) ?: "Ubuntu/26"
+        val distroNameStr = OsReleaseParser.parse(targetRootfsDir) ?: "Ubuntu 26.04"
         val finalName = containerName?.takeIf { it.isNotBlank() } ?: distroNameStr
-        val finalDistroLabel = distroLabel?.takeIf { it.isNotBlank() } ?: "Proot • BusyBox"
+        val finalDistroLabel = distroLabel?.takeIf { it.isNotBlank() } ?: distroNameStr
+        val installedDesktop = detectInstalledDesktop(targetRootfsDir)
+        val userStr = if (userConfig.loginAsRoot) "root" else userConfig.username
+        val userShellLabel = "$userStr (${userConfig.shellPath})"
 
         val container = ProotContainer(
             id = resolvedId,
             name = finalName,
             distroLabel = finalDistroLabel,
             architecture = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64-v8a",
-            rootfsPath = targetRootfsDir.absolutePath
+            rootfsPath = targetRootfsDir.absolutePath,
+            createdAt = System.currentTimeMillis(),
+            lastUsedAt = System.currentTimeMillis(),
+            installedDesktop = installedDesktop,
+            userShellLabel = userShellLabel
         )
         registerContainer(container)
 
@@ -718,7 +784,7 @@ class RootfsRepositoryImpl(
         }
 
         val formattedTotal = formatStorageSize(totalBytes)
-        val formattedCache = if (reclaimableCacheBytes > 10 * 1024 * 1024L) formatStorageSize(reclaimableCacheBytes) else ""
+        val formattedCache = if (reclaimableCacheBytes >= 1_048_576L) formatStorageSize(reclaimableCacheBytes) else ""
 
         return ContainerStorageInfo(
             totalBytes = totalBytes,

@@ -53,7 +53,15 @@ class ZoozPaths(context: Context) {
         get() = ensureExecutable(File(nativeLibsDir, "libproot.so"))
 
     val prootLoaderBinary: File
-        get() = ensureExecutable(File(nativeLibsDir, "load-libproot.so"))
+        get() {
+            val fileNew = File(nativeLibsDir, "libload-libproot.so")
+            val fileOld = File(nativeLibsDir, "load-libproot.so")
+            return when {
+                fileNew.exists() -> ensureExecutable(fileNew)
+                fileOld.exists() -> ensureExecutable(fileOld)
+                else -> ensureExecutable(fileNew)
+            }
+        }
 
     val busyboxBinary: File
         get() = ensureExecutable(File(nativeLibsDir, "libbusybox.so"))

@@ -6,7 +6,8 @@ enum class DesktopEnvironment(
     val binaryRelPath: String,
     val startCommand: String,
     val ubuntuPackages: String,
-    val alpinePackages: String
+    val alpinePackages: String,
+    val archPackages: String
 ) {
     XFCE4(
         label = "XFCE4",
@@ -14,7 +15,8 @@ enum class DesktopEnvironment(
         binaryRelPath = "usr/bin/startxfce4",
         startCommand = "dbus-launch --exit-with-session startxfce4",
         ubuntuPackages = "xfce4 xfce4-terminal dbus-x11",
-        alpinePackages = "xfce4 xfce4-terminal dbus"
+        alpinePackages = "xfce4 xfce4-terminal",
+        archPackages = "xfce4 xfce4-terminal"
     ),
     LXQT(
         label = "LXQt",
@@ -22,7 +24,8 @@ enum class DesktopEnvironment(
         binaryRelPath = "usr/bin/startlxqt",
         startCommand = "dbus-launch --exit-with-session startlxqt",
         ubuntuPackages = "lxqt qterminal dbus-x11",
-        alpinePackages = "lxqt-session qterminal openbox dbus"
+        alpinePackages = "lxqt-session qterminal openbox",
+        archPackages = "lxqt qterminal"
     ),
     OPENBOX(
         label = "Openbox",
@@ -30,7 +33,8 @@ enum class DesktopEnvironment(
         binaryRelPath = "usr/bin/openbox-session",
         startCommand = "dbus-launch --exit-with-session openbox-session",
         ubuntuPackages = "openbox xterm dbus-x11",
-        alpinePackages = "openbox xterm dbus"
+        alpinePackages = "openbox xterm",
+        archPackages = "openbox xterm"
     ),
     MATE(
         label = "MATE",
@@ -38,10 +42,15 @@ enum class DesktopEnvironment(
         binaryRelPath = "usr/bin/mate-session",
         startCommand = "dbus-launch --exit-with-session mate-session",
         ubuntuPackages = "mate-desktop-environment-core mate-terminal dbus-x11",
-        alpinePackages = "mate-desktop-environment mate-terminal dbus"
+        alpinePackages = "mate-desktop-environment mate-terminal",
+        archPackages = "mate mate-terminal"
     )
 }
 
 enum class DistroFamily {
     ALPINE, DEBIAN_UBUNTU, ARCH, FEDORA, UNKNOWN
+}
+
+enum class PackageManagerType {
+    APT, APK, PACMAN, UNKNOWN
 }

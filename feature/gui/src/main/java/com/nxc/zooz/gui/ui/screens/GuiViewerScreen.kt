@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.view.WindowManager
 import android.widget.Toast
-import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -19,14 +18,17 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -35,16 +37,17 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nxc.zooz.gui.data.input.NoVncInputInjector
+import com.nxc.zooz.data.nativebridge.NativeVncBridge
+import com.nxc.zooz.gui.data.input.X11KeySymMapper
 import com.nxc.zooz.gui.data.server.GuiServerManager
 import com.nxc.zooz.gui.data.settings.GuiConfigStore
 import com.nxc.zooz.gui.domain.model.GuiDisplayMode
 import com.nxc.zooz.gui.domain.model.GuiResolution
 import com.nxc.zooz.gui.domain.model.GuiServerState
 import com.nxc.zooz.gui.ui.components.GuiInputBar
-import com.nxc.zooz.gui.ui.components.NoVncContent
+import com.nxc.zooz.gui.ui.components.GuiQuickSettingsSheet
+import com.nxc.zooz.gui.ui.components.NativeVncContent
 import com.nxc.zooz.gui.ui.components.VncExternalPanel
-import com.nxc.zooz.gui.ui.components.X11ExternalPanel
 import kotlinx.coroutines.delay
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
@@ -64,19 +67,30 @@ fun GuiViewerScreen(
 ) {
     val serverState by serverManager.state.collectAsStateWithLifecycle()
     var showLogsDialog by remember { mutableStateOf(false) }
-    var webViewInstance by remember { mutableStateOf<WebView?>(null) }
+    var showQuickSettings by remember { mutableStateOf(false) }
     var isTrackpadMode by remember { mutableStateOf(true) }
     var isFullscreen by remember { mutableStateOf(false) }
-    val inputInjector = remember { NoVncInputInjector { webViewInstance } }
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
     val view = LocalView.current
+
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val onRequestKeyboard: () -> Unit = {
+        try {
+            focusRequester.requestFocus()
+            keyboardController?.show()
+        } catch (_: Exception) {}
+    }
+
+    var nativeBridgeRef by remember { mutableStateOf<NativeVncBridge?>(null) }
+    var nativeClientId by remember { mutableLongStateOf(-1L) }
 
     var viewportWidthPx by remember { mutableIntStateOf(0) }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
 
     val configStore = remember(context) { GuiConfigStore(context) }
-    val guiConfig = remember(containerId) { configStore.loadConfig(containerId) }
+    var guiConfig by remember(containerId) { mutableStateOf(configStore.loadConfig(containerId)) }
     val (targetW, targetH) = remember(viewportWidthPx, viewportHeightPx, guiConfig.resolution) {
         GuiResolution.calculateTargetResolution(viewportWidthPx, viewportHeightPx, guiConfig.resolution)
     }
@@ -178,8 +192,19 @@ fun GuiViewerScreen(
         )
     }
 
+    if (showQuickSettings) {
+        GuiQuickSettingsSheet(
+            config = guiConfig,
+            onConfigChanged = { newConfig ->
+                guiConfig = newConfig
+                configStore.saveConfig(newConfig)
+            },
+            onDismiss = { showQuickSettings = false }
+        )
+    }
+
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().imePadding(),
         topBar = {
             if (!isFullscreen) {
                 TopAppBar(
@@ -199,18 +224,15 @@ fun GuiViewerScreen(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showQuickSettings = true }) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "Pengaturan Cepat")
+                        }
                         IconButton(onClick = { showLogsDialog = true }) {
                             Icon(Icons.Rounded.BugReport, contentDescription = "Lihat Log")
                         }
-                        if (serverState is GuiServerState.Running && serverState.mode == GuiDisplayMode.NOVNC) {
+                        if (serverState is GuiServerState.Running && serverState.mode == GuiDisplayMode.NATIVE_VNC) {
                             IconButton(onClick = { isFullscreen = true }) {
                                 Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen")
-                            }
-                            IconButton(
-                                onClick = { webViewInstance?.reload() },
-                                enabled = webViewInstance != null
-                            ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = "Muat Ulang Web")
                             }
                         }
                         if (serverState is GuiServerState.Running || serverState is GuiServerState.Starting) {
@@ -229,16 +251,47 @@ fun GuiViewerScreen(
             }
         },
         bottomBar = {
-            if (!isFullscreen && serverState is GuiServerState.Running && serverState.mode == GuiDisplayMode.NOVNC) {
+            if (!isFullscreen && serverState is GuiServerState.Running && serverState.mode == GuiDisplayMode.NATIVE_VNC) {
                 GuiInputBar(
                     onKeySelected = { key, ctrl, alt, shift ->
-                        inputInjector.sendKey(key, ctrl, alt, shift)
+                        val client = nativeClientId
+                        val bridge = nativeBridgeRef
+                        if (client > 0L && bridge != null) {
+                            val keysym = X11KeySymMapper.mapKeySpec(key)
+                            if (ctrl) bridge.sendKeyEvent(client, 0xFFE3, true)
+                            if (alt) bridge.sendKeyEvent(client, 0xFFE9, true)
+                            if (shift) bridge.sendKeyEvent(client, 0xFFE1, true)
+
+                            bridge.sendKeyEvent(client, keysym, true)
+                            bridge.sendKeyEvent(client, keysym, false)
+
+                            if (shift) bridge.sendKeyEvent(client, 0xFFE1, false)
+                            if (alt) bridge.sendKeyEvent(client, 0xFFE9, false)
+                            if (ctrl) bridge.sendKeyEvent(client, 0xFFE3, false)
+                        }
                     },
                     isTrackpadMode = isTrackpadMode,
                     onTrackpadModeChanged = { isTrackpadMode = it },
                     onRightClick = {
-                        inputInjector.sendClick(rightClick = true)
-                    }
+                        val client = nativeClientId
+                        val bridge = nativeBridgeRef
+                        if (client > 0L && bridge != null) {
+                            bridge.sendPointerEvent(client, 0, 0, 4)
+                            bridge.sendPointerEvent(client, 0, 0, 0)
+                        }
+                    },
+                    onTextEntered = { text ->
+                        val client = nativeClientId
+                        val bridge = nativeBridgeRef
+                        if (client > 0L && bridge != null) {
+                            for (char in text) {
+                                val keysym = X11KeySymMapper.mapChar(char)
+                                bridge.sendKeyEvent(client, keysym, true)
+                                bridge.sendKeyEvent(client, keysym, false)
+                            }
+                        }
+                    },
+                    focusRequester = focusRequester
                 )
             }
         }
@@ -276,26 +329,25 @@ fun GuiViewerScreen(
                 }
                 is GuiServerState.Running -> {
                     when (state.mode) {
-                        GuiDisplayMode.NOVNC -> {
-                            DisposableEffect(Unit) {
-                                onDispose { webViewInstance = null }
-                            }
-                            NoVncContent(
-                                url = "http://127.0.0.1:${state.webPort}/vnc.html?autoconnect=true&resize=scale&view_only=false",
-                                isServerRunning = true,
+                        GuiDisplayMode.NATIVE_VNC -> {
+                            NativeVncContent(
+                                host = "127.0.0.1",
+                                port = state.vncPort,
+                                password = null,
                                 isTrackpadMode = isTrackpadMode,
-                                onWebViewReady = { webViewInstance = it },
+                                autoShowKeyboardOnTap = guiConfig.autoShowKeyboardOnTap,
+                                trackpadSensitivity = guiConfig.trackpadSensitivity,
+                                onRequestKeyboard = onRequestKeyboard,
+                                onNativeBridgeReady = { bridge, id ->
+                                    nativeBridgeRef = bridge
+                                    nativeClientId = id
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
-                        GuiDisplayMode.VNC_EXTERNAL -> {
+                        GuiDisplayMode.EXTERNAL_VNC -> {
                             VncExternalPanel(
                                 vncUrl = "vnc://127.0.0.1:${state.vncPort}",
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        }
-                        GuiDisplayMode.X11 -> {
-                            X11ExternalPanel(
                                 modifier = Modifier.fillMaxSize()
                             )
                         }

@@ -224,7 +224,10 @@ impl TerminalGrid {
 
         let is_alt = self.is_alternate_screen();
         let cols = self.cols;
-        let screen = self.active_screen();
+        let screen = match self.alternate_screen {
+            Some(ref mut alt) => alt,
+            None => &mut self.main_screen,
+        };
 
         for _ in 0..count {
             if !is_alt && top == 0 && top < screen.len() {
@@ -250,7 +253,10 @@ impl TerminalGrid {
         }
 
         let cols = self.cols;
-        let screen = self.active_screen();
+        let screen = match self.alternate_screen {
+            Some(ref mut alt) => alt,
+            None => &mut self.main_screen,
+        };
 
         for _ in 0..count {
             if top <= bottom && bottom < screen.len() {

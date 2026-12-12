@@ -36,19 +36,19 @@ object OsReleaseParser {
 
         return when {
             id.contains("ubuntu") || name.lowercase().contains("ubuntu") -> {
-                val ver = if (versionId.isNotEmpty()) versionId.substringBefore(".") else "24"
-                "Ubuntu/$ver"
+                val ver = if (versionId.isNotEmpty()) versionId else "26.04"
+                "Ubuntu $ver"
             }
             id.contains("debian") || name.lowercase().contains("debian") -> {
-                val ver = if (versionId.isNotEmpty()) versionId.substringBefore(".") else "12"
-                "Debian/$ver"
+                val ver = if (versionId.isNotEmpty()) versionId else "12"
+                "Debian $ver"
             }
             id.contains("alpine") || name.lowercase().contains("alpine") -> {
-                val ver = if (versionId.isNotEmpty()) versionId else "3.19"
-                "Alpine/$ver"
+                val ver = if (versionId.isNotEmpty()) versionId else "3.21"
+                "Alpine $ver"
             }
             name.isNotEmpty() && versionId.isNotEmpty() -> {
-                "$name/$versionId"
+                "$name $versionId"
             }
             prettyName.isNotEmpty() -> {
                 prettyName

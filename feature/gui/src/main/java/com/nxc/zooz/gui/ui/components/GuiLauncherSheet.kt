@@ -33,11 +33,13 @@ fun GuiLauncherSheet(
     var selectedDe by remember(installedDesktops) {
         mutableStateOf(installedDesktops.firstOrNull() ?: DesktopEnvironment.XFCE4)
     }
-    var selectedMode by remember { mutableStateOf(GuiDisplayMode.NOVNC) }
     val context = LocalContext.current
     val configStore = remember(context) { GuiConfigStore(context) }
     var config by remember(containerId) {
         mutableStateOf(containerId?.let { configStore.loadConfig(it) })
+    }
+    var selectedMode by remember(config) {
+        mutableStateOf(config?.displayMode ?: GuiDisplayMode.NATIVE_VNC)
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -137,7 +139,14 @@ fun GuiLauncherSheet(
                 }
 
                 Button(
-                    onClick = { onLaunch(selectedDe, selectedMode) },
+                    onClick = {
+                        config?.let { cur ->
+                            val updated = cur.copy(displayMode = selectedMode)
+                            config = updated
+                            configStore.saveConfig(updated)
+                        }
+                        onLaunch(selectedDe, selectedMode)
+                    },
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(12.dp)
                 ) {

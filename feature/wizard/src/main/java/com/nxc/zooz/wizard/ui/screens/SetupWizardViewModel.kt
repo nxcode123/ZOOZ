@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.nxc.zooz.container.ContainerOperationLock
 import com.nxc.zooz.container.model.ProotConfig
 import com.nxc.zooz.container.model.UserAccountConfig
 import com.nxc.zooz.container.repository.ConfigRepository
@@ -14,7 +15,10 @@ import com.nxc.zooz.container.usecase.InspectArchiveUseCase
 import com.nxc.zooz.container.usecase.InstallRootfsUseCase
 import com.nxc.zooz.container.usecase.RunSystemAuditUseCase
 import com.nxc.zooz.core.coroutine.DispatcherProvider
+import com.nxc.zooz.core.fs.FileTreeCleaner
 import com.nxc.zooz.core.result.AppResult
+import com.nxc.zooz.core.shell.ShellEscaper
+import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -44,10 +48,19 @@ class SetupWizardViewModel(
     val effects: Flow<WizardUiEffect> = _effects.receiveAsFlow()
 
     private var installJob: Job? = null
+    private var activeInstallingContainerId: String? = null
 
     init {
         loadSavedConfigs()
         runAudit()
+        viewModelScope.launch(dispatchers.io) {
+            rootfsRepository.observeContainers().collect { containers ->
+                _uiState.update { state ->
+                    val updatedState = state.copy(existingContainers = containers)
+                    validateContainerNameInternal(updatedState, state.containerName)
+                }
+            }
+        }
     }
 
     private fun loadSavedConfigs() {
@@ -161,18 +174,30 @@ class SetupWizardViewModel(
         }
     }
 
+    private fun generateUniqueContainerName(baseName: String, existingContainers: List<com.nxc.zooz.container.model.ProotContainer>): String {
+        var candidate = baseName
+        var counter = 2
+        while (existingContainers.any { it.name.equals(candidate, ignoreCase = true) && it.id != targetContainerId }) {
+            candidate = "$baseName $counter"
+            counter++
+        }
+        return candidate
+    }
+
     private fun applyDistroPreset(fileName: String) {
         val lower = fileName.lowercase()
-        val (shell, hostname) = when {
-            "alpine" in lower -> "/bin/sh" to "alpine"
-            "ubuntu" in lower -> "/bin/bash" to "ubuntu"
-            "debian" in lower -> "/bin/bash" to "debian"
-            "arch" in lower -> "/bin/bash" to "arch"
-            "kali" in lower -> "/bin/bash" to "kali"
-            else -> "/bin/sh" to "zooz-linux"
+        val (shell, hostname, distroCleanName) = when {
+            "alpine" in lower -> Triple("/bin/sh", "alpine", "Alpine")
+            "ubuntu" in lower -> Triple("/bin/bash", "ubuntu", "Ubuntu")
+            "debian" in lower -> Triple("/bin/bash", "debian", "Debian")
+            "arch" in lower -> Triple("/bin/bash", "arch", "ArchLinux")
+            "kali" in lower -> Triple("/bin/bash", "kali", "Kali")
+            else -> Triple("/bin/sh", "zooz-linux", "LinuxContainer")
         }
         _uiState.update { state ->
-            state.copy(
+            val uniqueName = generateUniqueContainerName(distroCleanName, state.existingContainers)
+            val updatedState = state.copy(
+                containerName = uniqueName,
                 prootConfig = state.prootConfig.copy(
                     defaultShell = shell,
                     hostname = hostname
@@ -180,6 +205,39 @@ class SetupWizardViewModel(
                 userConfig = state.userConfig.copy(
                     shellPath = shell
                 )
+            )
+            validateContainerNameInternal(updatedState, uniqueName)
+        }
+    }
+
+    fun updateContainerName(name: String) {
+        _uiState.update { state ->
+            validateContainerNameInternal(state, name)
+        }
+    }
+
+    private fun validateContainerNameInternal(state: WizardUiState, name: String): WizardUiState {
+        val trimmed = name.trim()
+        val error = when {
+            trimmed.isEmpty() -> "Nama container tidak boleh kosong."
+            trimmed.contains("/") || trimmed.contains("..") || trimmed.contains("\\") -> "Nama container mengandung karakter path ilegal ('/' atau '..')."
+            state.existingContainers.any { it.name.equals(trimmed, ignoreCase = true) && it.id != targetContainerId } -> "Nama container sudah digunakan oleh container lain."
+            else -> null
+        }
+        return state.copy(containerName = name, containerNameError = error)
+    }
+
+    fun updateUsername(username: String) {
+        val trimmed = username.trim()
+        val error = when {
+            trimmed.isEmpty() -> "Username Linux tidak boleh kosong."
+            !ShellEscaper.isValidLinuxUsername(trimmed) -> "Username harus berhuruf kecil, angka, atau '-'/'_', diawali huruf/underscore, tanpa spasi."
+            else -> null
+        }
+        _uiState.update {
+            it.copy(
+                userConfig = it.userConfig.copy(username = username),
+                usernameError = error
             )
         }
     }
@@ -200,7 +258,15 @@ class SetupWizardViewModel(
     }
 
     fun updateUserConfig(config: UserAccountConfig) {
-        _uiState.update { it.copy(userConfig = config) }
+        _uiState.update {
+            val trimmed = config.username.trim()
+            val error = if (!config.loginAsRoot && (trimmed.isEmpty() || !ShellEscaper.isValidLinuxUsername(trimmed))) {
+                "Username Linux tidak valid."
+            } else {
+                null
+            }
+            it.copy(userConfig = config, usernameError = error)
+        }
         viewModelScope.launch(dispatchers.io) {
             configRepository.updateUserAccountConfig(config)
         }
@@ -209,6 +275,12 @@ class SetupWizardViewModel(
     fun goNextStep() {
         val current = _uiState.value.currentStep
         val next = WizardStep.entries.firstOrNull { it.index == current.index + 1 } ?: return
+        if (current == WizardStep.SYSTEM_CONFIG && !_uiState.value.isSystemConfigValid) {
+            viewModelScope.launch {
+                _effects.send(WizardUiEffect.ShowSnackbar("Mohon periksa kembali input konfigurasi sistem & akun."))
+            }
+            return
+        }
         _uiState.update { it.copy(currentStep = next) }
         if (next == WizardStep.INSTALL_PROGRESS && !_uiState.value.isInstalling && !_uiState.value.installCompleted) {
             startInstallation()
@@ -233,80 +305,127 @@ class SetupWizardViewModel(
         }
 
         installJob?.cancel()
+        val prootCfg = _uiState.value.prootConfig
+        val userCfg = _uiState.value.userConfig
+        val sha = _uiState.value.expectedSha256.takeIf { it.isNotBlank() }
+        val containerNameStr = _uiState.value.containerName.trim().ifEmpty { "Ubuntu" }
+        val cleanTargetId = targetContainerId?.takeIf { it.isNotBlank() && it != "null" }
+        val id = cleanTargetId ?: rootfsRepository.generateContainerId(containerNameStr)
+        activeInstallingContainerId = id
+
         _uiState.update {
             it.copy(
                 currentStep = WizardStep.INSTALL_PROGRESS,
                 isInstalling = true,
                 installFraction = 0.02f,
                 installStatusMessage = "Menyiapkan instalasi...",
-                installLogs = listOf("[INFO] Memulai proses instalasi rootfs ZOOZ..."),
+                installLogs = listOf("[INFO] Memulai proses instalasi rootfs ZOOZ untuk container '$containerNameStr'..."),
                 installError = null,
                 installCompleted = false
             )
         }
 
-        val prootCfg = _uiState.value.prootConfig
-        val userCfg = _uiState.value.userConfig
-        val sha = _uiState.value.expectedSha256.takeIf { it.isNotBlank() }
-        val rawFileName = _uiState.value.archiveReport?.fileName ?: "Ubuntu"
-        val distroName = rawFileName.substringBefore(".").ifBlank { "Ubuntu" }
-        val cleanTargetId = targetContainerId?.takeIf { it.isNotBlank() && it != "null" }
-        val id = cleanTargetId ?: rootfsRepository.generateContainerId(distroName)
-
         installJob = viewModelScope.launch(dispatchers.io) {
-            configRepository.updateProotConfigForContainer(id, prootCfg)
-            configRepository.updateUserAccountConfigForContainer(id, userCfg)
+            ContainerOperationLock.withLock(id) {
+                configRepository.updateProotConfigForContainer(id, prootCfg)
+                configRepository.updateUserAccountConfigForContainer(id, userCfg)
 
-            installRootfs(
-                archiveUri = uri,
-                prootConfig = prootCfg,
-                userConfig = userCfg,
-                expectedSha256 = sha,
-                containerId = id,
-                containerName = distroName,
-                distroLabel = "Proot • BusyBox"
-            ).collect { result ->
-                when (result) {
-                    is AppResult.Progress -> {
-                        _uiState.update { state ->
-                            val updatedLogs = if (state.installLogs.lastOrNull() != "[INFO] ${result.message}") {
-                                state.installLogs + "[INFO] ${result.message}"
-                            } else {
-                                state.installLogs
+                var installationSuccess = false
+                try {
+                    installRootfs(
+                        archiveUri = uri,
+                        prootConfig = prootCfg,
+                        userConfig = userCfg,
+                        expectedSha256 = sha,
+                        containerId = id,
+                        containerName = containerNameStr,
+                        distroLabel = "Proot • Linux"
+                    ).collect { result ->
+                        when (result) {
+                            is AppResult.Progress -> {
+                                _uiState.update { state ->
+                                    val updatedLogs = if (state.installLogs.lastOrNull() != "[INFO] ${result.message}") {
+                                        state.installLogs + "[INFO] ${result.message}"
+                                    } else {
+                                        state.installLogs
+                                    }
+                                    state.copy(
+                                        isInstalling = true,
+                                        installFraction = result.fraction ?: state.installFraction,
+                                        installStatusMessage = result.message,
+                                        installLogs = updatedLogs
+                                    )
+                                }
                             }
-                            state.copy(
-                                isInstalling = true,
-                                installFraction = result.fraction ?: state.installFraction,
-                                installStatusMessage = result.message,
-                                installLogs = updatedLogs
-                            )
+                            is AppResult.Success -> {
+                                installationSuccess = true
+                                _uiState.update { state ->
+                                    state.copy(
+                                        isInstalling = false,
+                                        installFraction = 1f,
+                                        installStatusMessage = "Instalasi selesai di ${result.data.rootfsPath}",
+                                        installLogs = state.installLogs + "[OK] Rootfs siap digunakan.",
+                                        installCompleted = true,
+                                        installError = null
+                                    )
+                                }
+                            }
+                            is AppResult.Error -> {
+                                cleanupFailedInstallation(id)
+                                _uiState.update { state ->
+                                    state.copy(
+                                        isInstalling = false,
+                                        installStatusMessage = "Instalasi gagal",
+                                        installLogs = state.installLogs + "[ERROR] ${result.message}",
+                                        installError = result.message,
+                                        installCompleted = false
+                                    )
+                                }
+                            }
                         }
                     }
-                    is AppResult.Success -> {
-                        _uiState.update { state ->
-                            state.copy(
-                                isInstalling = false,
-                                installFraction = 1f,
-                                installStatusMessage = "Instalasi selesai di ${result.data.rootfsPath}",
-                                installLogs = state.installLogs + "[OK] Rootfs siap digunakan.",
-                                installCompleted = true,
-                                installError = null
-                            )
-                        }
-                    }
-                    is AppResult.Error -> {
-                        _uiState.update { state ->
-                            state.copy(
-                                isInstalling = false,
-                                installStatusMessage = "Instalasi gagal",
-                                installLogs = state.installLogs + "[ERROR] ${result.message}",
-                                installError = result.message,
-                                installCompleted = false
-                            )
-                        }
+                } catch (e: Exception) {
+                    cleanupFailedInstallation(id)
+                    _uiState.update { state ->
+                        state.copy(
+                            isInstalling = false,
+                            installStatusMessage = "Instalasi dibatalkan atau gagal",
+                            installLogs = state.installLogs + "[ERROR] ${e.message ?: "Dibatalkan"}",
+                            installError = e.message ?: "Instalasi dibatalkan",
+                            installCompleted = false
+                        )
                     }
                 }
             }
+        }
+    }
+
+    fun cancelInstallation() {
+        val id = activeInstallingContainerId
+        installJob?.cancel()
+        installJob = null
+
+        viewModelScope.launch(dispatchers.io) {
+            if (id != null) {
+                cleanupFailedInstallation(id)
+            }
+            _uiState.update { state ->
+                state.copy(
+                    isInstalling = false,
+                    installStatusMessage = "Instalasi dibatalkan oleh pengguna.",
+                    installLogs = state.installLogs + "[WARNING] Instalasi dibatalkan. Folder dan entry container dibersihkan.",
+                    installError = "Instalasi dibatalkan oleh pengguna.",
+                    installCompleted = false
+                )
+            }
+        }
+    }
+
+    private suspend fun cleanupFailedInstallation(containerId: String) {
+        runCatching {
+            val dir = rootfsRepository.getRootfsDir(containerId)
+            FileTreeCleaner.deleteRecursively(dir)
+            rootfsRepository.deleteContainer(containerId)
         }
     }
 

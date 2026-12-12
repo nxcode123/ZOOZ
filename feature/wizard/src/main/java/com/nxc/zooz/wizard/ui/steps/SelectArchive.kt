@@ -107,7 +107,7 @@ fun Step2SelectArchive(
                             style = MaterialTheme.typography.titleMedium
                         )
                         Text(
-                            text = selectedUri?.toString() ?: "Belum ada file arsip yang dipilih.",
+                            text = selectedUri?.toString() ?: "Belum ada file arsip yang dipilih. Silakan pilih file rootfs (.tar.gz / .tar.xz / .tar.bz2) untuk melanjutkan.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -206,14 +206,9 @@ fun Step2SelectArchive(
             }
         }
 
-        if (selectedUri == null || report?.isValid != true) {
+        if (report != null && !report.isValid) {
             Text(
-                text = when {
-                    selectedUri == null -> "Silakan pilih file arsip rootfs (.tar.gz / .tar.xz / .tar.bz2) terlebih dahulu."
-                    isInspecting -> "Sedang memeriksa arsip..."
-                    report != null && !report.isValid -> "Arsip tidak valid atau tidak kompatibel dengan arsitektur perangkat."
-                    else -> ""
-                },
+                text = "Arsip tidak valid atau tidak kompatibel dengan arsitektur perangkat.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )

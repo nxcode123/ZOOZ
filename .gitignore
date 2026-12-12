@@ -1,55 +1,58 @@
-# Built binaries and build outputs
-build/
-**/build/
-*.apk
-*.aab
-*.dex
-*.class
-*.aar
+# Signing & Credentials
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+secrets.properties
+.env
+.env.*
+google-services.json
+*service-account*.json
 
-# Gradle files and cache
-.gradle/
-gradle-app.setting
-.gradle-cache/
-
-# Kotlin cache & build directories
-.kotlin/
-.kotlinc/
-
-# Rust / Cargo output & cache
-target/
-**/target/
-**/.cargo/config.local.toml
-.cargo/registry/
-.cargo/git/
-
-# Android Studio / IntelliJ IDEA / Editors
+# Local Configuration & IDE
+local.properties
 .idea/
 *.iml
 *.ipr
 *.iws
-captures/
+.vscode/
 .fleet/
 .navigation/
-.vscode/
+*.swp
+*.swo
+*.bak
+*.tmp
+*.exe
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*$
+*~
 
-# C/C++ and NDK
-.externalNativeBuild/
+# Android & Gradle Build Artifacts
+.gradle/
+gradle-app.setting
+.gradle-cache/
+.kotlin/
+.kotlinc/
+build/
+**/build/
 .cxx/
 **/cxx/
+.externalNativeBuild/
 cmake-build-*/
-
-# Local configuration and secrets
-local.properties
-secrets.properties
-*.keystore
-*.jks
-*.p12
-*.key
-.env
-.env.*
-
-# Logs, Reports, and Diagnostics
+captures/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+*.aar
 *.log
 reports/
 test-results/
@@ -60,17 +63,19 @@ lint-results*
 *.trace
 .jacoco/
 
+# Rust Build Artifacts (native/)
+native/target/
+**/target/
+**/*.rs.bk
+**/.cargo/config.local.toml
+.cargo/registry/
+.cargo/git/
+**/libzooz_backend.so
+
+# Large Archives & Rootfs Test Files
+*.tar.gz
+*.tar.xz
+*.tar.bz2
+
 # Agent / Tooling artifacts
 .artifacts/
-
-# OS generated & editor backup files
-.DS_Store
-Thumbs.db
-ehthumbs.db
-Desktop.ini
-*$
-*~
-*.swp
-*.swo
-*.bak
-*.tmp

@@ -15,6 +15,7 @@ import java.io.File
 interface RootfsRepository {
     fun observeContainers(): Flow<List<ProotContainer>>
     suspend fun getContainer(containerId: String): ProotContainer?
+    suspend fun touchContainer(containerId: String)
     fun generateContainerId(distroName: String): String
     fun getRootfsDir(containerId: String): File
     suspend fun registerContainer(container: ProotContainer)

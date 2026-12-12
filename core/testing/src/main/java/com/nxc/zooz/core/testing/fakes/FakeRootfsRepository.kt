@@ -30,7 +30,19 @@ class FakeRootfsRepository(
     override fun observeContainers(): Flow<List<ProotContainer>> = _containers.asStateFlow()
 
     override suspend fun getContainer(containerId: String): ProotContainer? {
+        touchContainer(containerId)
         return _containers.value.firstOrNull { it.id == containerId }
+    }
+
+    override suspend fun touchContainer(containerId: String) {
+        val list = _containers.value
+        val index = list.indexOfFirst { it.id == containerId }
+        if (index != -1) {
+            val updated = list[index].copy(lastUsedAt = System.currentTimeMillis())
+            val newList = list.toMutableList()
+            newList[index] = updated
+            _containers.value = newList
+        }
     }
 
     override fun generateContainerId(distroName: String): String {

@@ -1,5 +1,5 @@
 use jni::objects::{JObject, JString};
-use jni::sys::{jbyteArray, jint};
+use jni::sys::{jbyteArray, jint, jobject};
 use jni::JNIEnv;
 
 #[no_mangle]
@@ -12,8 +12,8 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativePtyBridge_spawn
     working_dir: JString,
     cols: jint,
     rows: jint,
-) -> JObject<'static> {
-    let make_spawn_res = |env: &mut JNIEnv, pid: i32, master_fd: i32, err: i32| -> JObject<'static> {
+) -> jobject {
+    let make_spawn_res = |env: &mut JNIEnv, pid: i32, master_fd: i32, err: i32| -> jobject {
         if let Ok(cls) = env.find_class("com/nxc/zooz/data/nativebridge/NativePtyBridge$SpawnResult") {
             if let Ok(obj) = env.new_object(
                 cls,
@@ -24,10 +24,10 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativePtyBridge_spawn
                     jni::objects::JValue::Int(err),
                 ],
             ) {
-                return obj;
+                return obj.into_raw();
             }
         }
-        JObject::null()
+        std::ptr::null_mut()
     };
 
     let exec: String = match env.get_string(&executable) {
@@ -47,8 +47,9 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativePtyBridge_spawn
                 if let Ok(obj) = env.get_object_array_element(&argv, i) {
                     if !obj.is_null() {
                         let jstr: JString = obj.into();
-                        if let Ok(s) = env.get_string(&jstr) {
-                            args_vec.push(String::from(s));
+                        let s: String = env.get_string(&jstr).map(|js| js.into()).unwrap_or_default();
+                        if !s.is_empty() {
+                            args_vec.push(s);
                         }
                     }
                 }
@@ -63,8 +64,9 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativePtyBridge_spawn
                 if let Ok(obj) = env.get_object_array_element(&envp, i) {
                     if !obj.is_null() {
                         let jstr: JString = obj.into();
-                        if let Ok(s) = env.get_string(&jstr) {
-                            env_vec.push(String::from(s));
+                        let s: String = env.get_string(&jstr).map(|js| js.into()).unwrap_or_default();
+                        if !s.is_empty() {
+                            env_vec.push(s);
                         }
                     }
                 }
@@ -139,7 +141,8 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativePtyBridge_read(
     if master_fd < 0 || buffer.is_null() || length <= 0 || offset < 0 {
         return -1;
     }
-    let array_len = match env.get_array_length(&buffer) {
+    let j_bytes = unsafe { jni::objects::JByteArray::from_raw(buffer) };
+    let array_len = match env.get_array_length(&j_bytes) {
         Ok(l) => l as jint,
         Err(_) => return -1,
     };
@@ -150,7 +153,8 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativePtyBridge_read(
     let mut temp_buf = vec![0u8; length as usize];
     let res = unsafe { libc::read(master_fd, temp_buf.as_mut_ptr() as *mut _, length as usize) };
     if res > 0 {
-        if env.set_byte_array_region(&buffer, offset, &temp_buf[..res as usize]).is_err() {
+        let i8_slice: &[i8] = unsafe { std::slice::from_raw_parts(temp_buf.as_ptr() as *const i8, res as usize) };
+        if env.set_byte_array_region(&j_bytes, offset, i8_slice).is_err() {
             return -1;
         }
     }
@@ -169,7 +173,8 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativePtyBridge_write
     if master_fd < 0 || buffer.is_null() || length <= 0 || offset < 0 {
         return -1;
     }
-    let bytes = match env.convert_byte_array(&buffer) {
+    let j_bytes = unsafe { jni::objects::JByteArray::from_raw(buffer) };
+    let bytes = match env.convert_byte_array(&j_bytes) {
         Ok(b) => b,
         Err(_) => return -1,
     };
@@ -209,8 +214,8 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativePtyBridge_waitF
     _instance: JObject,
     pid: jint,
     non_blocking: bool,
-) -> JObject<'static> {
-    let make_wait_res = |env: &mut JNIEnv, exited: bool, exit_code: i32, status: i32| -> JObject<'static> {
+) -> jobject {
+    let make_wait_res = |env: &mut JNIEnv, exited: bool, exit_code: i32, status: i32| -> jobject {
         if let Ok(cls) = env.find_class("com/nxc/zooz/data/nativebridge/NativePtyBridge$WaitResult") {
             if let Ok(obj) = env.new_object(
                 cls,
@@ -221,10 +226,10 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativePtyBridge_waitF
                     jni::objects::JValue::Int(status),
                 ],
             ) {
-                return obj;
+                return obj.into_raw();
             }
         }
-        JObject::null()
+        std::ptr::null_mut()
     };
 
     if pid <= 0 {

@@ -16,7 +16,7 @@ pub fn allocate_pty(cols: u16, rows: u16) -> Result<PtyPair, String> {
         ws_ypixel: 0,
     };
 
-    match openpty(None, Some(&ws)) {
+    match openpty(Some(&ws), None) {
         Ok(res) => {
             use std::os::unix::io::IntoRawFd;
             Ok(PtyPair {

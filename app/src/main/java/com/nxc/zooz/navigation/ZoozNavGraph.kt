@@ -33,14 +33,20 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.nxc.zooz.ZoozApp
 import com.nxc.zooz.browser.ui.BrowserScreen
+import com.nxc.zooz.core.logging.ZoozLogger
 import com.nxc.zooz.editor.ui.screens.EditorScreen
 import com.nxc.zooz.editor.ui.screens.EditorSettingsScreen
 import com.nxc.zooz.editor.ui.screens.EditorViewModel
+import androidx.compose.runtime.LaunchedEffect
+import com.nxc.zooz.gui.data.environment.GuiEnvironmentInstaller
+import com.nxc.zooz.gui.data.environment.GuiInstallProgress
 import com.nxc.zooz.gui.domain.model.DesktopEnvironment
 import com.nxc.zooz.gui.domain.model.GuiDisplayMode
+import com.nxc.zooz.gui.ui.components.GuiInstallDialog
 import com.nxc.zooz.gui.ui.components.GuiLauncherSheet
 import com.nxc.zooz.gui.ui.components.GuiSettingsSection
 import com.nxc.zooz.gui.ui.screens.GuiViewerScreen
+import com.nxc.zooz.home.ui.AboutScreen
 import com.nxc.zooz.home.ui.HomeRoute
 import com.nxc.zooz.home.ui.HomeViewModel
 import com.nxc.zooz.settings.ui.SettingsRoute
@@ -82,19 +88,59 @@ fun ZoozNavGraph(
                 activeLauncherInfo = null
                 app.guiServerManager.startServer(containerId, de, mode)
                 when (mode) {
-                    GuiDisplayMode.NOVNC -> {
+                    GuiDisplayMode.NATIVE_VNC -> {
                         navController.navigate(ZoozRoute.GuiViewer.route(containerId)) {
                             launchSingleTop = true
                         }
                     }
-                    GuiDisplayMode.VNC_EXTERNAL -> {
+                    GuiDisplayMode.EXTERNAL_VNC -> {
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("vnc://127.0.0.1:5901"))
                         runCatching { context.startActivity(intent) }
                     }
-                    GuiDisplayMode.X11 -> {}
                 }
             },
             onDismiss = { activeLauncherInfo = null }
+        )
+    }
+
+    var installTarget by remember { mutableStateOf<Pair<String, DesktopEnvironment>?>(null) }
+    var installProgress by remember { mutableStateOf<GuiInstallProgress?>(null) }
+    var activeInstaller by remember { mutableStateOf<GuiEnvironmentInstaller?>(null) }
+
+    LaunchedEffect(installTarget) {
+        val target = installTarget
+        if (target != null) {
+            val (containerId, de) = target
+            val installer = app.guiEnvironmentInstaller
+            activeInstaller = installer
+            installer.install(containerId, de).collect { progress ->
+                installProgress = progress
+            }
+        } else {
+            installProgress = null
+            activeInstaller = null
+        }
+    }
+
+    if (installTarget != null && installProgress != null) {
+        val (containerId, de) = installTarget!!
+        GuiInstallDialog(
+            desktopEnvironment = de,
+            progress = installProgress!!,
+            onCancel = {
+                activeInstaller?.cancel()
+                installTarget = null
+            },
+            onDismiss = {
+                installTarget = null
+            },
+            onLaunch = {
+                installTarget = null
+                app.guiServerManager.startServer(containerId, de, GuiDisplayMode.NATIVE_VNC)
+                navController.navigate(ZoozRoute.GuiViewer.route(containerId)) {
+                    launchSingleTop = true
+                }
+            }
         )
     }
 
@@ -123,25 +169,10 @@ fun ZoozNavGraph(
                     onClick = {
                         val de = selectedDeToInstall
                         showInstallDialogForContainerId = null
-                        app.applicationScope.launch {
-                            val cmd = app.guiEnvironmentDetector.buildInstallCommand(targetId, de)
-                            val activeSession = app.manageTerminalSessionUseCase.sessions.value
-                                .firstOrNull { it.containerId == targetId }
-                            if (activeSession != null) {
-                                app.manageTerminalSessionUseCase.sendInput(activeSession.sessionId, "$cmd\n")
-                            } else {
-                                val created = app.manageTerminalSessionUseCase.createSession(containerId = targetId)
-                                if (created is com.nxc.zooz.core.result.AppResult.Success) {
-                                    app.manageTerminalSessionUseCase.sendInput(created.data.sessionId, "$cmd\n")
-                                }
-                            }
-                            navController.navigate(ZoozRoute.Terminal.route(targetId)) {
-                                launchSingleTop = true
-                            }
-                        }
+                        installTarget = Pair(targetId, de)
                     }
                 ) {
-                    Text("Pasang di Terminal")
+                    Text("Pasang")
                 }
             },
             dismissButton = {
@@ -231,6 +262,11 @@ fun ZoozNavGraph(
                         launchSingleTop = true
                     }
                 },
+                onOpenAbout = {
+                    navController.navigate(ZoozRoute.About.route) {
+                        launchSingleTop = true
+                    }
+                },
                 onOpenTerminal = { containerId ->
                     navController.navigate(ZoozRoute.Terminal.route(containerId)) {
                         launchSingleTop = true
@@ -256,6 +292,14 @@ fun ZoozNavGraph(
                 },
                 onOpenLauncher = { containerId, containerName, _ ->
                     activeLauncherInfo = containerId to containerName
+                }
+            )
+        }
+
+        composable(ZoozRoute.About.route) {
+            AboutScreen(
+                onBack = {
+                    navController.popBackStack()
                 }
             )
         }

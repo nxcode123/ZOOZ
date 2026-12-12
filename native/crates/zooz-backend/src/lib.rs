@@ -4,3 +4,4 @@ pub mod rootfs;
 pub mod session;
 pub mod sys;
 pub mod terminal;
+pub mod vnc;

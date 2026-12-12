@@ -34,6 +34,24 @@ class GuiServerManager(
     private val dispatchers: DispatcherProvider,
     private val appScope: CoroutineScope
 ) {
+    private fun updateState(newState: GuiServerState) {
+        val oldState = _state.value
+        val oldContainerId = oldState.containerId
+        val newContainerId = newState.containerId
+
+        if (oldContainerId != null && oldContainerId != newContainerId) {
+            com.nxc.zooz.container.ContainerSessionRegistry.updateGuiActive(oldContainerId, false)
+        }
+
+        _state.value = newState
+
+        val active = newState is GuiServerState.Running
+        val targetContainerId = newContainerId ?: oldContainerId
+        if (!targetContainerId.isNullOrBlank()) {
+            com.nxc.zooz.container.ContainerSessionRegistry.updateGuiActive(targetContainerId, active)
+        }
+    }
+
     private val _state = MutableStateFlow<GuiServerState>(GuiServerState.Idle())
     val state: StateFlow<GuiServerState> = _state.asStateFlow()
 
@@ -76,20 +94,19 @@ class GuiServerManager(
             logList.clear()
             addLog("Menyiapkan server GUI untuk ${container.name} (${de.label})...")
 
-            _state.value = GuiServerState.Starting(
+            updateState(GuiServerState.Starting(
                 containerId = containerId,
                 containerName = container.name,
                 mode = mode,
                 desktopEnv = de,
                 statusMsg = "Memulai Xvnc & ${de.label}...",
                 logs = logList.toList()
-            )
+            ))
 
             try {
                 val scriptFile = File(rootfsDir, "tmp/start_gui.sh")
                 scriptFile.parentFile?.mkdirs()
 
-                val isNovnc = mode == GuiDisplayMode.NOVNC
                 val scriptContent = buildString {
                     appendLine("#!/bin/sh")
                     appendLine("export HOME=/root")
@@ -117,9 +134,9 @@ class GuiServerManager(
                     appendLine("mkdir -p /var/lib/dbus")
                     appendLine("[ -s /var/lib/dbus/machine-id ] || cp /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null")
                     appendLine()
+
                     appendLine("# 2. Prepare X11 socket directory and cleanup old X11 sessions")
                     appendLine("pkill -9 -f Xtigervnc 2>/dev/null || true")
-                    appendLine("pkill -9 -f websockify 2>/dev/null || true")
                     appendLine("mkdir -p /tmp/.X11-unix")
                     appendLine("chmod 1777 /tmp/.X11-unix")
                     appendLine("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true")
@@ -159,37 +176,8 @@ class GuiServerManager(
                     appendLine("    \$DE_BIN &")
                     appendLine("fi")
                     appendLine()
-                    appendLine("# 5. Final process in foreground (websockify for noVNC, wait for VNC/X11)")
-                    if (isNovnc) {
-                        appendLine("WEB_DIR=\"\"")
-                        appendLine("for d in /usr/share/novnc /usr/share/webapps/novnc /usr/local/share/novnc; do")
-                        appendLine("    if [ -d \"\$d\" ]; then")
-                        appendLine("        WEB_DIR=\"\$d\"")
-                        appendLine("        break")
-                        appendLine("    fi")
-                        appendLine("done")
-                        appendLine()
-                        appendLine("if command -v novnc_proxy >/dev/null 2>&1; then")
-                        appendLine("    exec novnc_proxy --vnc 127.0.0.1:5901 --listen 6080")
-                        appendLine("elif command -v websockify >/dev/null 2>&1; then")
-                        appendLine("    if [ -n \"\$WEB_DIR\" ]; then")
-                        appendLine("        exec websockify --web \"\$WEB_DIR\" 6080 127.0.0.1:5901")
-                        appendLine("    else")
-                        appendLine("        exec websockify 6080 127.0.0.1:5901")
-                        appendLine("    fi")
-                        appendLine("elif python3 -m websockify --help >/dev/null 2>&1; then")
-                        appendLine("    if [ -n \"\$WEB_DIR\" ]; then")
-                        appendLine("        exec python3 -m websockify --web \"\$WEB_DIR\" 6080 127.0.0.1:5901")
-                        appendLine("    else")
-                        appendLine("        exec python3 -m websockify 6080 127.0.0.1:5901")
-                        appendLine("    fi")
-                        appendLine("else")
-                        appendLine("    echo \"ERROR: websockify/novnc_proxy tidak ditemukan.\"")
-                        appendLine("    exit 1")
-                        appendLine("fi")
-                    } else {
-                        appendLine("exec wait")
-                    }
+                    appendLine("# 5. Final process in foreground (wait for VNC/X11)")
+                    appendLine("wait")
                 }
                 scriptFile.writeText(scriptContent)
                 scriptFile.setExecutable(true, false)
@@ -226,11 +214,11 @@ class GuiServerManager(
                 prootProcess = process
 
                 appScope.launch(dispatchers.io) {
-                    val targetPort = if (mode == GuiDisplayMode.NOVNC) 6080 else 5901
+                    val targetPort = 5901
                     val isReady = waitForPortReady(targetPort, timeoutMs = 15000L)
                     if (isReady && _state.value is GuiServerState.Starting && _state.value.containerId == containerId) {
                         addLog("Server GUI telah aktif dan merespons pada port $targetPort")
-                        _state.value = GuiServerState.Running(
+                        updateState(GuiServerState.Running(
                             containerId = containerId,
                             containerName = container.name,
                             mode = mode,
@@ -239,7 +227,7 @@ class GuiServerManager(
                             webPort = 6080,
                             statusMsg = "Desktop ${de.label} Aktif (Port $targetPort)",
                             logs = logList.toList()
-                        )
+                        ))
                         if (guiConfig.soundEnabled) {
                             addLog("Memulai pemutar audio Android (Port PCM: ${guiConfig.audioPcmPort})...")
                             guiAudioPlayer.start(port = guiConfig.audioPcmPort)
@@ -247,7 +235,7 @@ class GuiServerManager(
                     } else if (_state.value is GuiServerState.Starting && _state.value.containerId == containerId) {
                         val lastErr = logList.lastOrNull() ?: "Timeout menunggu port $targetPort"
                         addLog("Error: Server GUI gagal merespons pada port $targetPort")
-                        _state.value = GuiServerState.Error(
+                        updateState(GuiServerState.Error(
                             containerId = containerId,
                             containerName = container.name,
                             mode = mode,
@@ -256,7 +244,7 @@ class GuiServerManager(
                             webPort = 6080,
                             errorMessage = lastErr,
                             logs = logList.toList()
-                        )
+                        ))
                         runCatching { process.destroyForcibly() }
                     }
                 }
@@ -268,12 +256,12 @@ class GuiServerManager(
                     if (!l.isNullOrBlank()) {
                         addLog(l)
                         val cur = _state.value
-                        _state.value = when (cur) {
+                        updateState(when (cur) {
                             is GuiServerState.Starting -> cur.copy(logs = logList.toList())
                             is GuiServerState.Running -> cur.copy(logs = logList.toList())
                             is GuiServerState.Error -> cur.copy(logs = logList.toList())
                             is GuiServerState.Idle -> cur.copy(logs = logList.toList())
-                        }
+                        })
                     }
                 }
 
@@ -281,7 +269,7 @@ class GuiServerManager(
                 addLog("Proses GUI keluar dengan kode: $exitCode")
                 if (exitCode != 0 && (_state.value is GuiServerState.Running || _state.value is GuiServerState.Starting)) {
                     val lastErr = logList.lastOrNull() ?: "Proses GUI keluar dengan kode $exitCode"
-                    _state.value = GuiServerState.Error(
+                    updateState(GuiServerState.Error(
                         containerId = containerId,
                         containerName = container.name,
                         mode = mode,
@@ -290,18 +278,18 @@ class GuiServerManager(
                         webPort = 6080,
                         errorMessage = lastErr,
                         logs = logList.toList()
-                    )
+                    ))
                 }
             } catch (e: Exception) {
                 addLog("Error GUI: ${e.localizedMessage}")
-                _state.value = GuiServerState.Error(
+                updateState(GuiServerState.Error(
                     containerId = containerId,
                     containerName = container.name,
                     mode = mode,
                     desktopEnv = de,
                     errorMessage = e.localizedMessage ?: "Unknown error",
                     logs = logList.toList()
-                )
+                ))
             } finally {
                 prootProcess = null
             }
@@ -440,7 +428,7 @@ class GuiServerManager(
         currentWidth = 0
         currentHeight = 0
         val currentState = _state.value
-        _state.value = GuiServerState.Idle(
+        updateState(GuiServerState.Idle(
             containerId = currentState.containerId,
             containerName = currentState.containerName,
             mode = currentState.mode,
@@ -448,7 +436,7 @@ class GuiServerManager(
             vncPort = currentState.vncPort,
             webPort = currentState.webPort,
             logs = logList.toList()
-        )
+        ))
     }
 
     private fun addLog(msg: String) {

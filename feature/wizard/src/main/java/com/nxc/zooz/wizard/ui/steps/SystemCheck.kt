@@ -116,67 +116,26 @@ fun Step1SystemCheck(
                                 severity = if (hasStorage) BadgeSeverity.SUCCESS else BadgeSeverity.ERROR
                             )
                         }
-                        val freeMb = (report?.internalFreeBytes ?: 0L) / (1024.0 * 1024.0)
-                        val totalMb = (report?.internalTotalBytes ?: 0L) / (1024.0 * 1024.0)
+                        val freeBytes = report?.internalFreeBytes ?: 0L
+                        val totalBytes = report?.internalTotalBytes ?: 0L
+                        val oneGb = 1024L * 1024L * 1024L
+                        val storageText = if (totalBytes >= oneGb) {
+                            val freeGb = freeBytes / (1024.0 * 1024.0 * 1024.0)
+                            val totalGb = totalBytes / (1024.0 * 1024.0 * 1024.0)
+                            String.format(Locale.US, "Tersedia %.1f GB dari %.1f GB", freeGb, totalGb)
+                        } else {
+                            val freeMb = freeBytes / (1024.0 * 1024.0)
+                            val totalMb = totalBytes / (1024.0 * 1024.0)
+                            String.format(Locale.US, "Tersedia %.1f MB dari %.1f MB", freeMb, totalMb)
+                        }
                         Text(
-                            text = String.format(
-                                Locale.US,
-                                "Tersedia %.1f MB dari %.1f MB",
-                                freeMb,
-                                totalMb
-                            ),
+                            text = storageText,
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
             }
 
-            item {
-                val hasCoreBinaries = report?.hasProotBinary == true && report.hasProotLoaderBinary
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Binary Native PRoot",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                            StatusBadge(
-                                label = if (hasCoreBinaries) "Siap" else "Tidak Lengkap",
-                                severity = if (hasCoreBinaries) BadgeSeverity.SUCCESS else BadgeSeverity.ERROR
-                            )
-                        }
-                        Text(
-                            text = "libproot.so: ${if (report?.hasProotBinary == true) "Ada" else "Tidak ada"}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            text = "load-libproot.so: ${if (report?.hasProotLoaderBinary == true) "Ada" else "Tidak ada"}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            text = "libbusybox.so: ${if (report?.hasBusyboxBinary == true) "Ada" else "Opsional / Tidak ada"}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            text = "Path: ${report?.nativeLibsDir ?: "-"}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
 
             item {
                 Card(
@@ -260,9 +219,16 @@ fun Step1SystemCheck(
             }
         }
 
-        if (report == null || !report.isReadyForInstall) {
+        val errorMessage = when {
+            report == null -> "Memeriksa sistem..."
+            !report.hasProotBinary || !report.hasProotLoaderBinary -> "Persyaratan sistem belum terpenuhi: binary native PRoot tidak lengkap atau hilang."
+            !report.hasMinimumStorage -> "Persyaratan sistem belum terpenuhi: ruang penyimpanan internal kurang dari 512 MB."
+            else -> null
+        }
+
+        if (errorMessage != null) {
             Text(
-                text = if (report == null) "Memeriksa sistem..." else "Persyaratan sistem belum terpenuhi (pastikan binary PRoot siap dan penyimpanan cukup).",
+                text = errorMessage,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )

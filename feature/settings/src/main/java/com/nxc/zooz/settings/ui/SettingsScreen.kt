@@ -20,7 +20,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nxc.zooz.core.logging.ZoozLogger
 import kotlinx.coroutines.launch
-import com.nxc.zooz.feature.settings.BuildConfig
 import com.nxc.zooz.container.model.BackupSnapshot
 import com.nxc.zooz.container.model.ProotConfig
 import com.nxc.zooz.container.model.RootfsState
@@ -79,6 +78,28 @@ fun SettingsScreen(
             isDestructive = true,
             onConfirm = { viewModel.confirmDeleteSnapshot() },
             onDismiss = { viewModel.dismissDeleteDialog() }
+        )
+    }
+
+    uiState.pendingRestoreSnapshot?.let { target ->
+        ZoozConfirmDialog(
+            title = "Pulihkan Backup",
+            message = "Pulihkan snapshot \"${target.displayName}\"? Data kontainer saat ini akan ditimpa.",
+            confirmLabel = "Pulihkan",
+            isDestructive = true,
+            onConfirm = { viewModel.confirmRestore() },
+            onDismiss = { viewModel.dismissRestoreDialog() }
+        )
+    }
+
+    if (uiState.showDeleteContainerDialog) {
+        ZoozConfirmDialog(
+            title = "Hapus Kontainer / Reset Rootfs",
+            message = "Tindakan ini akan menghapus seluruh data di dalam rootfs kontainer secara permanen!",
+            confirmLabel = "Hapus",
+            isDestructive = true,
+            onConfirm = { viewModel.confirmDeleteContainer() },
+            onDismiss = { viewModel.dismissDeleteContainerDialog() }
         )
     }
 
@@ -155,9 +176,9 @@ fun SettingsScreen(
                 guiSettingsContent()
             }
 
-            item { SectionLabel("Tentang ZOOZ") }
+            item { SectionLabel("Diagnostik") }
             item {
-                AboutCard(
+                DiagnosticsCard(
                     onCopyLogs = {
                         val logs = ZoozLogger.exportFormattedLogs()
                         clipboardManager.setText(AnnotatedString(logs))
@@ -188,6 +209,8 @@ private fun ProotConfigCard(
     var hostname by remember(config.hostname) { mutableStateOf(config.hostname) }
     var dnsServers by remember(config.dnsServers) { mutableStateOf(config.dnsServers.joinToString(", ")) }
     var mountSdcard by remember(config.mountSdcard) { mutableStateOf(config.mountSdcard) }
+    var mountProcSysDev by remember(config.mountProcSysDev) { mutableStateOf(config.mountProcSysDev) }
+    var link2Symlinks by remember(config.link2Symlinks) { mutableStateOf(config.link2Symlinks) }
     var useSeccomp by remember(config.useSeccomp) { mutableStateOf(config.useSeccomp) }
 
     Card(
@@ -230,6 +253,24 @@ private fun ProotConfigCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text("Mount Proc/Sys/Dev")
+                Switch(checked = mountProcSysDev, onCheckedChange = { mountProcSysDev = it })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Gunakan Link2Symlinks")
+                Switch(checked = link2Symlinks, onCheckedChange = { link2Symlinks = it })
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text("Gunakan Seccomp Filter")
                 Switch(checked = useSeccomp, onCheckedChange = { useSeccomp = it })
             }
@@ -242,6 +283,8 @@ private fun ProotConfigCard(
                             hostname = hostname,
                             dnsServers = dnsList,
                             mountSdcard = mountSdcard,
+                            mountProcSysDev = mountProcSysDev,
+                            link2Symlinks = link2Symlinks,
                             useSeccomp = useSeccomp
                         )
                     )
@@ -415,7 +458,7 @@ private fun BackupSnapshotCard(
 }
 
 @Composable
-private fun AboutCard(
+private fun DiagnosticsCard(
     onCopyLogs: () -> Unit
 ) {
     Card(
@@ -426,9 +469,8 @@ private fun AboutCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text("ZOOZ Linux Environment", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Text("Versi 0.1.0", style = MaterialTheme.typography.bodyMedium)
-            Text("Menjalankan distribusi Linux di atas Android PRoot secara aman & efisien.", style = MaterialTheme.typography.bodySmall)
+            Text("Log Diagnostik", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("Salin log diagnostik aplikasi untuk keperluan analisis masalah.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             OutlinedButton(
                 onClick = onCopyLogs,

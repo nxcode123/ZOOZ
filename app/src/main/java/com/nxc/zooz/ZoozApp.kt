@@ -29,6 +29,7 @@ class ZoozApp : Application() {
     val manageBackupUseCase get() = container.manageBackupUseCase
     val manageTerminalSessionUseCase get() = container.manageTerminalSessionUseCase
     val guiEnvironmentDetector get() = container.guiEnvironmentDetector
+    val guiEnvironmentInstaller get() = container.guiEnvironmentInstaller
     val guiConfigStore get() = container.guiConfigStore
     val guiServerManager get() = container.guiServerManager
 

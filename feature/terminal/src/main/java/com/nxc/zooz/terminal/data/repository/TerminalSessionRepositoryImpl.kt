@@ -3,6 +3,7 @@ package com.nxc.zooz.terminal.data.repository
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.ContextCompat
+import com.nxc.zooz.container.ContainerSessionRegistry
 import com.nxc.zooz.container.repository.ConfigRepository
 import com.nxc.zooz.container.repository.RootfsRepository
 import com.nxc.zooz.core.coroutine.DispatcherProvider
@@ -12,6 +13,7 @@ import com.nxc.zooz.core.result.AppResult
 import com.nxc.zooz.data.nativebridge.NativePtyBridge
 import com.nxc.zooz.terminal.data.session.TerminalSessionRunner
 import com.nxc.zooz.terminal.data.session.ZoozSessionService
+import com.nxc.zooz.terminal.domain.model.SessionStatus
 import com.nxc.zooz.terminal.domain.model.TerminalSessionState
 import com.nxc.zooz.terminal.domain.repository.TerminalSessionRepository
 import java.io.File
@@ -178,6 +180,8 @@ class TerminalSessionRepositoryImpl(
         return runners.values.map { it.getPid() }.filter { it > 0 }
     }
 
+    private val trackedContainerIds = ConcurrentHashMap.newKeySet<String>()
+
     private fun publishSessionsSnapshot(updatedRunnerState: TerminalSessionState?) {
         val list = synchronized(stateLock) {
             sessionOrder.mapNotNull { id ->
@@ -188,6 +192,24 @@ class TerminalSessionRepositoryImpl(
         _sessions.value = list
         if (list.isNotEmpty() && (_activeSessionId.value == null || !sessionOrder.contains(_activeSessionId.value))) {
             _activeSessionId.value = sessionOrder.lastOrNull()
+        }
+        updateContainerTerminalCounts(list)
+    }
+
+    private fun updateContainerTerminalCounts(list: List<TerminalSessionState>) {
+        val activeCounts = list
+            .filter { it.containerId.isNotBlank() && (it.status == SessionStatus.RUNNING || it.status == SessionStatus.STARTING) }
+            .groupBy { it.containerId }
+            .mapValues { (_, sessions) -> sessions.size }
+
+        synchronized(stateLock) {
+            trackedContainerIds.addAll(list.map { it.containerId }.filter { it.isNotBlank() })
+            trackedContainerIds.addAll(runners.values.map { it.containerId }.filter { it.isNotBlank() })
+        }
+
+        for (containerId in trackedContainerIds) {
+            val count = activeCounts[containerId] ?: 0
+            ContainerSessionRegistry.updateTerminalCount(containerId, count)
         }
     }
 

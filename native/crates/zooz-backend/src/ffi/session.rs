@@ -67,8 +67,9 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_ZoozNativeBridge_star
                 if let Ok(obj) = env.get_object_array_element(&argv, i) {
                     if !obj.is_null() {
                         let jstr: JString = obj.into();
-                        if let Ok(s) = env.get_string(&jstr) {
-                            args_vec.push(String::from(s));
+                        let s: String = env.get_string(&jstr).map(|js| js.into()).unwrap_or_default();
+                        if !s.is_empty() {
+                            args_vec.push(s);
                         } else {
                             let _ = env.exception_clear();
                         }
@@ -95,8 +96,10 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_ZoozNativeBridge_star
                 if !k_obj.is_null() && !v_obj.is_null() {
                     let k_str: JString = k_obj.into();
                     let v_str: JString = v_obj.into();
-                    if let (Ok(k), Ok(v)) = (env.get_string(&k_str), env.get_string(&v_str)) {
-                        env_map.insert(String::from(k), String::from(v));
+                    let k: String = env.get_string(&k_str).map(|js| js.into()).unwrap_or_default();
+                    let v: String = env.get_string(&v_str).map(|js| js.into()).unwrap_or_default();
+                    if !k.is_empty() && !v.is_empty() {
+                        env_map.insert(k, v);
                     } else {
                         let _ = env.exception_clear();
                     }
@@ -151,7 +154,8 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_ZoozNativeBridge_writ
             return -1;
         }
     };
-    let bytes = match env.convert_byte_array(data) {
+    let j_bytes = unsafe { jni::objects::JByteArray::from_raw(data) };
+    let bytes = match env.convert_byte_array(&j_bytes) {
         Ok(b) => b,
         Err(_) => {
             let _ = env.exception_clear();

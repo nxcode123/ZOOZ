@@ -34,6 +34,8 @@ fun TerminalQuickSettingsSheet(
     onAdjustFontSize: (Float) -> Unit,
     keepScreenOn: Boolean,
     onToggleKeepScreenOn: () -> Unit,
+    isExtraKeysVisible: Boolean,
+    onToggleExtraKeys: () -> Unit,
     onResetSession: () -> Unit
 ) {
     if (!isOpen) return
@@ -83,6 +85,35 @@ fun TerminalQuickSettingsSheet(
                         Icon(Icons.Default.TextIncrease, contentDescription = "Perbesar")
                         Text(" + ")
                     }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "Tombol Ekstra (Extra Keys)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (isExtraKeysVisible) "Baris tombol khusus aktif" else "Baris tombol khusus disembunyikan",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Button(
+                    onClick = onToggleExtraKeys,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isExtraKeysVisible) TerminalCursorColor else Color(0xFF1E2838),
+                        contentColor = if (isExtraKeysVisible) Color(0xFF002926) else TerminalCursorColor
+                    )
+                ) {
+                    Text(if (isExtraKeysVisible) "Aktif" else "Mati")
                 }
             }
 

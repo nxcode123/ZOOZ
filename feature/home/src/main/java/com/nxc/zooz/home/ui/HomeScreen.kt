@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Code
@@ -27,18 +28,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nxc.zooz.core.update.AppUpdateInfo
+import com.nxc.zooz.core.update.AppUpdateManager
+import com.nxc.zooz.core.update.AppUpdateResult
+import com.nxc.zooz.home.ui.components.AppUpdateDialog
 import kotlinx.coroutines.launch
 
 @Composable
 fun HomeRoute(
     viewModel: HomeViewModel,
     onAddContainer: () -> Unit,
+    onOpenAbout: () -> Unit = {},
     onOpenTerminal: (containerId: String) -> Unit,
     onOpenEditor: (containerId: String) -> Unit = {},
     onNavigateToDesktop: (containerId: String) -> Unit = {},
@@ -53,6 +60,7 @@ fun HomeRoute(
     HomeScreen(
         uiState = uiState,
         onAddContainer = onAddContainer,
+        onOpenAbout = onOpenAbout,
         onOpenTerminal = onOpenTerminal,
         onOpenEditor = onOpenEditor,
         onNavigateToDesktop = onNavigateToDesktop,
@@ -69,6 +77,7 @@ fun HomeRoute(
 fun HomeScreen(
     uiState: HomeUiState,
     onAddContainer: () -> Unit,
+    onOpenAbout: () -> Unit = {},
     onOpenTerminal: (containerId: String) -> Unit,
     onOpenEditor: (containerId: String) -> Unit = {},
     onNavigateToDesktop: (containerId: String) -> Unit = {},
@@ -81,8 +90,62 @@ fun HomeScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
     var containerToDelete by remember { mutableStateOf<ProotContainerUi?>(null) }
     var containerToCleanCache by remember { mutableStateOf<ProotContainerUi?>(null) }
+
+    var hasCheckedAutoUpdate by rememberSaveable { mutableStateOf(false) }
+    var updateInfoForDialog by remember { mutableStateOf<AppUpdateInfo?>(null) }
+    var currentVersionForDialog by remember { mutableStateOf("") }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadUpdateProgress by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        if (!hasCheckedAutoUpdate) {
+            hasCheckedAutoUpdate = true
+            val result = AppUpdateManager.checkUpdate(context, isManualCheck = false)
+            if (result is AppUpdateResult.UpdateAvailable) {
+                updateInfoForDialog = result.updateInfo
+                currentVersionForDialog = result.currentVersion
+            }
+        }
+    }
+
+    updateInfoForDialog?.let { updateInfo ->
+        AppUpdateDialog(
+            updateInfo = updateInfo,
+            currentVersion = currentVersionForDialog,
+            isDownloading = isDownloadingUpdate,
+            downloadProgress = downloadUpdateProgress,
+            onConfirmUpdate = {
+                isDownloadingUpdate = true
+                scope.launch {
+                    try {
+                        val apkFile = AppUpdateManager.downloadApk(
+                            context = context,
+                            url = updateInfo.downloadUrl,
+                            onProgress = { progress ->
+                                downloadUpdateProgress = progress
+                            }
+                        )
+                        isDownloadingUpdate = false
+                        updateInfoForDialog = null
+                        AppUpdateManager.installApk(context, apkFile)
+                    } catch (e: Exception) {
+                        isDownloadingUpdate = false
+                        snackbarHostState.showSnackbar("Gagal mengunduh pembaruan: ${e.localizedMessage}")
+                    }
+                }
+            },
+            onDismissUpdate = { skip ->
+                if (skip) {
+                    AppUpdateManager.saveSkippedVersion(context, updateInfo.remoteVersion)
+                }
+                updateInfoForDialog = null
+            }
+        )
+    }
 
     containerToDelete?.let { target ->
         AlertDialog(
@@ -148,13 +211,35 @@ fun HomeScreen(
         topBar = {
             TopAppBar(
                 title = {
+                    val context = LocalContext.current
+                    val versionName = remember(context) {
+                        runCatching {
+                            @Suppress("DEPRECATION")
+                            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+                        }.getOrNull() ?: "0.1.0"
+                    }
                     Column {
-                        Text(
-                            text = "ZOOZ",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "ZOOZ",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            Text(
+                                text = "|",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                            )
+                            Text(
+                                text = "Versi $versionName",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Text(
                             text = "Linux Environment",
                             style = MaterialTheme.typography.labelSmall,
@@ -163,6 +248,14 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onOpenAbout
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Info,
+                            contentDescription = "Informasi Aplikasi"
+                        )
+                    }
                     FilledTonalIconButton(
                         onClick = onAddContainer,
                         modifier = Modifier.padding(end = 8.dp),
@@ -305,7 +398,10 @@ private fun ProotContainerCard(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    StatusBadge(isRunning = container.isSessionRunning || container.isDesktopRunning)
+                    StatusBadge(
+                        terminalCount = container.terminalCount,
+                        isGuiActive = container.isGuiActive
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilledTonalIconButton(
@@ -325,7 +421,7 @@ private fun ProotContainerCard(
                             onClick = onCleanCache,
                             modifier = Modifier.size(34.dp),
                             colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = if (container.reclaimableCacheBytes > 10 * 1024 * 1024L)
+                                containerColor = if (container.reclaimableCacheBytes >= 1_048_576L)
                                     MaterialTheme.colorScheme.tertiaryContainer
                                 else
                                     MaterialTheme.colorScheme.surfaceContainerHighest
@@ -381,6 +477,21 @@ private fun ProotContainerCard(
                     modifier = Modifier.padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Sistem & Shell",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = container.systemAndShellLabel,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -397,26 +508,25 @@ private fun ProotContainerCard(
                         )
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Path Direktori",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        MetadataItem(
+                            label = "Desktop",
+                            value = container.desktopLabel,
+                            modifier = Modifier.weight(1f)
                         )
-                        Text(
-                            text = container.rootfsPath,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        MetadataItem(
+                            label = "Cache",
+                            value = container.reclaimableCacheLabel,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }
             }
 
-            val anyRunning = container.isSessionRunning || container.isDesktopRunning
+            val anyRunning = container.terminalCount > 0 || container.isGuiActive
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -519,7 +629,11 @@ private fun EmptyContainerState(
 }
 
 @Composable
-private fun StatusBadge(isRunning: Boolean) {
+private fun StatusBadge(
+    terminalCount: Int,
+    isGuiActive: Boolean
+) {
+    val isRunning = terminalCount > 0 || isGuiActive
     val containerColor = if (isRunning) {
         MaterialTheme.colorScheme.primaryContainer
     } else {
@@ -551,9 +665,16 @@ private fun StatusBadge(isRunning: Boolean) {
     }
 
     val dotColor = if (isRunning) {
-        Color(0xFF00E676).copy(alpha = dotAlpha)
+        Color(0xFF00E5CC).copy(alpha = dotAlpha)
     } else {
         textColor.copy(alpha = 0.7f)
+    }
+
+    val badgeText = when {
+        terminalCount > 0 && isGuiActive -> "Terminal ($terminalCount) • GUI"
+        terminalCount > 0 -> "Terminal ($terminalCount)"
+        isGuiActive -> "GUI Aktif"
+        else -> "Siap"
     }
 
     Surface(
@@ -572,7 +693,7 @@ private fun StatusBadge(isRunning: Boolean) {
                     .background(dotColor)
             )
             Text(
-                text = if (isRunning) "Aktif" else "Siap",
+                text = badgeText,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 color = textColor

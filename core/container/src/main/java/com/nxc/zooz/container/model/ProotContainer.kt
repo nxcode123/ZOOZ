@@ -6,5 +6,8 @@ data class ProotContainer(
     val distroLabel: String,
     val architecture: String,
     val rootfsPath: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val lastUsedAt: Long = 0L,
+    val installedDesktop: String? = null,
+    val userShellLabel: String = "root (/bin/bash)"
 )

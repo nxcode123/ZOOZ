@@ -28,8 +28,13 @@ import com.nxc.zooz.container.model.UserAccountConfig
 
 @Composable
 fun Step3SystemConfig(
+    containerName: String,
+    containerNameError: String?,
+    usernameError: String?,
     prootConfig: ProotConfig,
     userConfig: UserAccountConfig,
+    isConfigValid: Boolean,
+    onContainerNameChanged: (String) -> Unit,
     onProotConfigChanged: (ProotConfig) -> Unit,
     onUserConfigChanged: (UserAccountConfig) -> Unit,
     onBack: () -> Unit,
@@ -48,6 +53,43 @@ fun Step3SystemConfig(
             contentPadding = PaddingValues(vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Identitas & Nama Container",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
+                        OutlinedTextField(
+                            value = containerName,
+                            onValueChange = onContainerNameChanged,
+                            label = { Text("Nama Container") },
+                            isError = containerNameError != null,
+                            supportingText = containerNameError?.let { err ->
+                                {
+                                    Text(
+                                        text = err,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
             item {
                 Card(
                     colors = CardDefaults.cardColors(
@@ -146,13 +188,25 @@ fun Step3SystemConfig(
                             onCheckedChange = { onUserConfigChanged(userConfig.copy(loginAsRoot = it)) }
                         )
 
-                        OutlinedTextField(
-                            value = userConfig.username,
-                            onValueChange = { onUserConfigChanged(userConfig.copy(username = it)) },
-                            label = { Text("Username Non-Root") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        if (!userConfig.loginAsRoot) {
+                            OutlinedTextField(
+                                value = userConfig.username,
+                                onValueChange = { onUserConfigChanged(userConfig.copy(username = it)) },
+                                label = { Text("Username Non-Root (POSIX)") },
+                                isError = usernameError != null,
+                                supportingText = usernameError?.let { err ->
+                                    {
+                                        Text(
+                                            text = err,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
 
                         ConfigToggleRow(
                             title = "Buat user sudo (NOPASSWD)",
@@ -176,6 +230,7 @@ fun Step3SystemConfig(
             }
             Button(
                 onClick = onNext,
+                enabled = isConfigValid,
                 modifier = Modifier.weight(1f)
             ) {
                 Text(stringResource(R.string.action_next))

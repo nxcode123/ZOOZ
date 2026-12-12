@@ -39,7 +39,6 @@ import com.nxc.zooz.terminal.domain.model.SessionStatus
 import com.nxc.zooz.terminal.ui.components.RootfsMissingBanner
 import com.nxc.zooz.terminal.ui.components.TerminalBottomBar
 import com.nxc.zooz.terminal.ui.components.TerminalExtraKeysBar
-import com.nxc.zooz.terminal.ui.components.TerminalMoreAction
 import com.nxc.zooz.terminal.ui.components.TerminalPos
 import com.nxc.zooz.terminal.ui.components.TerminalSearchBar
 import com.nxc.zooz.terminal.ui.components.TerminalTopBar
@@ -166,6 +165,8 @@ fun TerminalScreen(
         onAdjustFontSize = { viewModel.adjustFontSize(it) },
         keepScreenOn = uiState.keepScreenOn,
         onToggleKeepScreenOn = { viewModel.toggleKeepScreenOn() },
+        isExtraKeysVisible = uiState.isExtraKeysVisible,
+        onToggleExtraKeys = { viewModel.toggleExtraKeys() },
         onResetSession = { viewModel.requestResetSession() }
     )
 
@@ -187,27 +188,17 @@ fun TerminalScreen(
             Column {
                 TerminalTopBar(
                     activeSession = uiState.activeSession,
-                    environmentText = uiState.environmentText,
                     sessionCount = uiState.sessions.size,
                     isDataTransferring = uiState.isDataTransferring,
-                    ramUsageText = uiState.ramUsageText,
                     onBack = { viewModel.requestConfirmBack() },
                     onOpenSessionManager = { viewModel.setSessionManagerSheetOpen(true) },
                     onNewSession = { viewModel.createNewSession() },
                     onToggleSearch = { viewModel.toggleSearch() },
-                    onToggleMoreAction = { viewModel.toggleMoreAction(true) }
-                )
-
-                TerminalMoreAction(
-                    expanded = uiState.isMoreActionExpanded,
-                    onDismissRequest = { viewModel.toggleMoreAction(false) },
+                    isMoreActionExpanded = uiState.isMoreActionExpanded,
+                    onToggleMoreAction = { viewModel.toggleMoreAction(it) },
                     onClearOutput = { viewModel.clearActiveOutput() },
                     onCopyOutput = { viewModel.copyActiveOutputToClipboard() },
                     onExportLogs = { viewModel.exportActiveLogs() },
-                    onToggleExtraKeys = { viewModel.toggleExtraKeys() },
-                    isExtraKeysVisible = uiState.isExtraKeysVisible,
-                    onToggleKeepScreenOn = { viewModel.toggleKeepScreenOn() },
-                    keepScreenOn = uiState.keepScreenOn,
                     onResetSession = { viewModel.requestResetSession() },
                     onOpenQuickSettings = { viewModel.setQuickSettingsSheetOpen(true) },
                     onOpenSettings = {

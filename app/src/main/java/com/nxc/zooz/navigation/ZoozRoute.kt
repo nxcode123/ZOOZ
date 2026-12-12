@@ -2,6 +2,7 @@ package com.nxc.zooz.navigation
 
 sealed class ZoozRoute(val route: String) {
     data object Home : ZoozRoute("home")
+    data object About : ZoozRoute("about")
     data object Settings : ZoozRoute("settings") {
         const val routePattern = "settings?containerId={containerId}"
         fun route(containerId: String? = null): String {

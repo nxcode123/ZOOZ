@@ -25,7 +25,7 @@ sealed class GuiServerState {
     data class Idle(
         override val containerId: String? = null,
         override val containerName: String = "",
-        override val mode: GuiDisplayMode = GuiDisplayMode.NOVNC,
+        override val mode: GuiDisplayMode = GuiDisplayMode.NATIVE_VNC,
         override val desktopEnv: DesktopEnvironment = DesktopEnvironment.XFCE4,
         override val vncPort: Int = 5901,
         override val webPort: Int = 6080,

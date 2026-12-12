@@ -127,7 +127,7 @@ impl<'a> Perform for AnsiHandler<'a> {
                 let bottom = if param_list.get(1).copied().unwrap_or(self.grid.rows as i64) > 0 {
                     param_list.get(1).copied().unwrap_or(self.grid.rows as i64) - 1
                 } else {
-                    self.grid.rows.saturating_sub(1)
+                    self.grid.rows.saturating_sub(1) as i64
                 } as usize;
 
                 self.grid.set_scroll_margins(top, bottom);

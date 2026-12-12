@@ -69,17 +69,30 @@ class ZoozDocumentsProvider : DocumentsProvider() {
         sortOrder: String?
     ): Cursor {
         val result = MatrixCursor(projection ?: DEFAULT_DOCUMENT_PROJECTION)
-        val parentFile = resolveFile(parentDocumentId)
+        val parentFile = runCatching { resolveFile(parentDocumentId) }.getOrNull() ?: return result
         if (!parentFile.isDirectory) return result
 
-        val children = parentFile.listFiles()
-            ?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
-            .orEmpty()
+        val children = runCatching {
+            parentFile.listFiles()
+                ?.filter { file ->
+                    val path = file.toPath()
+                    val isSymlink = java.nio.file.Files.isSymbolicLink(path)
+                    if (isSymlink) {
+                        runCatching { file.canonicalFile.exists() }.getOrDefault(false)
+                    } else {
+                        file.exists() && !file.absolutePath.contains("/proc/") && !file.absolutePath.contains("/sys/")
+                    }
+                }
+                ?.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.lowercase() }))
+                .orEmpty()
+        }.getOrDefault(emptyList())
 
         val (containerId, relPath) = splitDocumentId(parentDocumentId)
         for (child in children) {
             val childRel = if (relPath.isEmpty()) child.name else "$relPath/${child.name}"
-            includeFile(result, "$containerId$DOC_SEP$childRel", child)
+            runCatching {
+                includeFile(result, "$containerId$DOC_SEP$childRel", child)
+            }
         }
         return result
     }
@@ -90,6 +103,9 @@ class ZoozDocumentsProvider : DocumentsProvider() {
         signal: CancellationSignal?
     ): ParcelFileDescriptor {
         val file = resolveFile(documentId)
+        if (!file.isFile && !java.nio.file.Files.isSymbolicLink(file.toPath())) {
+            throw FileNotFoundException("Bukan file reguler atau dapat dibuka: $documentId")
+        }
         val accessMode = ParcelFileDescriptor.parseMode(mode)
         return ParcelFileDescriptor.open(file, accessMode)
     }
@@ -174,13 +190,16 @@ class ZoozDocumentsProvider : DocumentsProvider() {
         val (_, relPath) = splitDocumentId(docId)
         val isRootDoc = relPath.isEmpty()
 
+        val canWrite = runCatching { file.canWrite() }.getOrDefault(false)
+        val parentCanWrite = runCatching { file.parentFile?.canWrite() == true }.getOrDefault(false)
+
         var flags = 0
         if (file.isDirectory) {
-            if (file.canWrite()) flags = flags or Document.FLAG_DIR_SUPPORTS_CREATE
+            if (canWrite) flags = flags or Document.FLAG_DIR_SUPPORTS_CREATE
         } else {
-            if (file.canWrite()) flags = flags or Document.FLAG_SUPPORTS_WRITE
+            if (canWrite) flags = flags or Document.FLAG_SUPPORTS_WRITE
         }
-        if (!isRootDoc && file.parentFile?.canWrite() == true) {
+        if (!isRootDoc && parentCanWrite) {
             flags = flags or Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME
         }
 
@@ -193,12 +212,15 @@ class ZoozDocumentsProvider : DocumentsProvider() {
             file.name
         }
 
+        val size = runCatching { if (file.isFile) file.length() else 0L }.getOrDefault(0L)
+        val lastModified = runCatching { file.lastModified() }.getOrDefault(0L)
+
         cursor.newRow().apply {
             add(Document.COLUMN_DOCUMENT_ID, docId)
             add(Document.COLUMN_DISPLAY_NAME, displayName)
-            add(Document.COLUMN_SIZE, if (file.isFile) file.length() else 0L)
+            add(Document.COLUMN_SIZE, size)
             add(Document.COLUMN_MIME_TYPE, mimeTypeForFile(file))
-            add(Document.COLUMN_LAST_MODIFIED, file.lastModified())
+            add(Document.COLUMN_LAST_MODIFIED, lastModified)
             add(Document.COLUMN_FLAGS, flags)
         }
     }
@@ -225,11 +247,18 @@ class ZoozDocumentsProvider : DocumentsProvider() {
         val container = loadContainerRoots(ctx).firstOrNull { it.id == containerId }
             ?: throw FileNotFoundException("Kontainer tidak ditemukan: $containerId")
 
-        val target = if (relPath.isEmpty()) container.rootfsDir else File(container.rootfsDir, relPath)
-        if (!target.exists() && !java.nio.file.Files.isSymbolicLink(target.toPath())) {
-            throw FileNotFoundException("File tidak ditemukan: ${target.absolutePath}")
+        val rootfsCanonical = container.rootfsDir.canonicalFile
+        val target = if (relPath.isEmpty()) rootfsCanonical else File(rootfsCanonical, relPath)
+
+        val targetCanonical = runCatching { target.canonicalFile }.getOrElse { target }
+        if (!targetCanonical.absolutePath.startsWith(rootfsCanonical.absolutePath)) {
+            throw SecurityException("Akses path traversal diblokir: $documentId")
         }
-        return target
+
+        if (!targetCanonical.exists() && !java.nio.file.Files.isSymbolicLink(targetCanonical.toPath())) {
+            throw FileNotFoundException("File tidak ditemukan: ${targetCanonical.absolutePath}")
+        }
+        return targetCanonical
     }
 
     private fun loadContainerRoots(ctx: Context): List<ContainerRoot> {

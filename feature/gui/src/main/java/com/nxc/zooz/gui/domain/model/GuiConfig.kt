@@ -45,6 +45,8 @@ data class GuiContainerConfig(
     val soundEnabled: Boolean = true,
     val audioPcmPort: Int = 4713,
     val audioPulsePort: Int = 4714,
-    val clipboardSync: Boolean = true
+    val clipboardSync: Boolean = true,
+    val displayMode: GuiDisplayMode = GuiDisplayMode.NATIVE_VNC,
+    val autoShowKeyboardOnTap: Boolean = false,
+    val trackpadSensitivity: Float = 1.2f
 )
-

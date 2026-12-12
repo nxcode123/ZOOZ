@@ -3,6 +3,7 @@ package com.nxc.zooz.home.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.nxc.zooz.container.ContainerSessionRegistry
 import com.nxc.zooz.container.model.ContainerStorageInfo
 import com.nxc.zooz.container.repository.RootfsRepository
 import com.nxc.zooz.core.coroutine.DispatcherProvider
@@ -38,40 +39,89 @@ class HomeViewModel(
         }
     }
 
+    private fun formatRelativeTime(timestamp: Long): String {
+        if (timestamp <= 0L) return "Belum pernah"
+        val diff = System.currentTimeMillis() - timestamp
+        if (diff < 0) return "Baru saja"
+        val minutes = diff / (60 * 1000)
+        val hours = minutes / 60
+        val days = hours / 24
+        return when {
+            minutes < 1 -> "Baru saja"
+            minutes < 60 -> "$minutes mnt lalu"
+            hours < 24 -> "$hours jam lalu"
+            days < 7 -> "$days hari lalu"
+            else -> {
+                val sdf = java.text.SimpleDateFormat("dd MMM yyyy", java.util.Locale.getDefault())
+                sdf.format(java.util.Date(timestamp))
+            }
+        }
+    }
+
     val uiState: StateFlow<HomeUiState> = combine(
         rootfsRepository.observeContainers(),
         manageSession.sessions,
         guiServerManager.state,
-        containerStorageInfos
-    ) { containers, sessions, guiState, storageInfos ->
+        containerStorageInfos,
+        ContainerSessionRegistry.statuses
+    ) { containers, sessions, guiState, storageInfos, runtimeStatuses ->
         val containerUis = containers.map { container ->
+            val runtimeStatus = runtimeStatuses[container.id] ?: com.nxc.zooz.container.ContainerRuntimeStatus()
+            val terminalCount = runtimeStatus.terminalCount
+            val isGuiActive = runtimeStatus.isGuiActive
+
             val isRunning = sessions.any {
                 it.containerId == container.id &&
                     (it.status == SessionStatus.RUNNING || it.status == SessionStatus.STARTING)
-            }
-            val isDesktopRunning = guiState.isRunning && guiState.containerId == container.id
+            } || terminalCount > 0
+            val isDesktopRunning = (guiState.isRunning && guiState.containerId == container.id) || isGuiActive
+
             val info = storageInfos[container.id]
-            val storageLabel = if (info != null) {
-                if (info.reclaimableCacheBytes > 10 * 1024 * 1024L && info.formattedCache.isNotBlank()) {
-                    "${info.formattedTotal} • ${info.formattedCache} cache"
+            val storageLabel = info?.formattedTotal ?: "Menghitung..."
+
+            val cacheLabel = if (info != null) {
+                val bytes = info.reclaimableCacheBytes
+                if (bytes < 1_048_576L) {
+                    "< 1 MB"
                 } else {
-                    info.formattedTotal
+                    val mb = bytes / (1024.0 * 1024.0)
+                    if (mb >= 1024.0) {
+                        val gb = mb / 1024.0
+                        val formattedGb = String.format(java.util.Locale.US, "%.1f GB", gb)
+                        if (formattedGb.endsWith(".0 GB")) {
+                            "${formattedGb.substringBefore(".0")} GB"
+                        } else {
+                            formattedGb
+                        }
+                    } else {
+                        String.format(java.util.Locale.US, "%.0f MB", mb)
+                    }
                 }
             } else {
-                "Menghitung..."
+                "..."
             }
+
+            val systemAndShell = "${container.distroLabel} • ${container.userShellLabel}"
+            val desktop = container.installedDesktop?.takeIf { it.isNotBlank() } ?: "CLI Only"
+            val lastUsed = formatRelativeTime(container.lastUsedAt)
+
             ProotContainerUi(
                 id = container.id,
                 name = container.name,
                 distroLabel = container.distroLabel,
+                systemAndShellLabel = systemAndShell,
                 architecture = container.architecture,
                 rootfsPath = container.rootfsPath,
                 rootfsReady = true,
                 isSessionRunning = isRunning,
                 isDesktopRunning = isDesktopRunning,
+                terminalCount = terminalCount,
+                isGuiActive = isGuiActive,
                 storageSizeLabel = storageLabel,
                 reclaimableCacheBytes = info?.reclaimableCacheBytes ?: 0L,
-                reclaimableCacheLabel = info?.formattedCache ?: ""
+                reclaimableCacheLabel = cacheLabel,
+                desktopLabel = desktop,
+                lastUsedLabel = lastUsed
             )
         }
         HomeUiState(

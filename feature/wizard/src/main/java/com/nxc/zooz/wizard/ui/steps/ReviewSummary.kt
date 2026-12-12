@@ -29,6 +29,7 @@ import com.nxc.zooz.container.model.UserAccountConfig
 fun Step4ReviewSummary(
     auditReport: SystemAuditReport?,
     archiveReport: ArchiveInspectionReport?,
+    containerName: String,
     prootConfig: ProotConfig,
     userConfig: UserAccountConfig,
     expectedSha256: String,
@@ -82,6 +83,8 @@ fun Step4ReviewSummary(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text("Ringkasan Konfigurasi", style = MaterialTheme.typography.titleMedium)
+                        Text("Nama Container: ${containerName.ifBlank { "-" }}", style = MaterialTheme.typography.bodySmall)
+                        Text("Shell Default: ${prootConfig.defaultShell}", style = MaterialTheme.typography.bodySmall)
                         Text("Hostname: ${prootConfig.hostname}", style = MaterialTheme.typography.bodySmall)
                         Text("DNS: ${prootConfig.dnsServers.joinToString(", ")}", style = MaterialTheme.typography.bodySmall)
                         Text("User Aktif: ${userConfig.effectiveUser()} (Home: ${userConfig.effectiveHomeDir()})", style = MaterialTheme.typography.bodySmall)

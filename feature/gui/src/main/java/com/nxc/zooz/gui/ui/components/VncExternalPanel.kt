@@ -37,12 +37,12 @@ fun VncExternalPanel(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text(
-                    text = "Mode VNC Eksternal",
+                    text = "Klien VNC Eksternal",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Server VNC aktif dan berjalan pada alamat di bawah ini. Gunakan aplikasi VNC viewer pihak ketiga (seperti AVNC atau RealVNC) untuk terhubung.",
+                    text = "Hubungkan desktop ke aplikasi VNC pihak ketiga seperti AVNC atau RealVNC",
                     style = MaterialTheme.typography.bodyMedium,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

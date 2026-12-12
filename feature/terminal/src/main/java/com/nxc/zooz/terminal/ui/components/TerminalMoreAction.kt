@@ -3,14 +3,11 @@ package com.nxc.zooz.terminal.ui.components
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Settings
@@ -19,10 +16,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -32,10 +29,6 @@ fun TerminalMoreAction(
     onClearOutput: () -> Unit,
     onCopyOutput: () -> Unit,
     onExportLogs: () -> Unit,
-    onToggleExtraKeys: () -> Unit,
-    isExtraKeysVisible: Boolean,
-    onToggleKeepScreenOn: () -> Unit,
-    keepScreenOn: Boolean,
     onResetSession: () -> Unit,
     onOpenQuickSettings: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -48,12 +41,12 @@ fun TerminalMoreAction(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         shape = RoundedCornerShape(16.dp),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = Color(0xFF21222C),
         modifier = modifier.widthIn(min = 220.dp)
     ) {
         DropdownMenuItem(
-            text = { Text("Pilih Teks") },
-            leadingIcon = { Icon(Icons.Rounded.SelectAll, contentDescription = null) },
+            text = { Text("Pilih Teks", color = Color(0xFFF8F8F2)) },
+            leadingIcon = { Icon(Icons.Rounded.SelectAll, contentDescription = null, tint = Color(0xFF8BE9FD)) },
             onClick = {
                 onDismissRequest()
                 onSelectText()
@@ -61,8 +54,8 @@ fun TerminalMoreAction(
         )
 
         DropdownMenuItem(
-            text = { Text("Salin Output") },
-            leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null) },
+            text = { Text("Salin Output", color = Color(0xFFF8F8F2)) },
+            leadingIcon = { Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = Color(0xFF8BE9FD)) },
             onClick = {
                 onDismissRequest()
                 onCopyOutput()
@@ -70,8 +63,8 @@ fun TerminalMoreAction(
         )
 
         DropdownMenuItem(
-            text = { Text("Ekspor / Simpan Log") },
-            leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
+            text = { Text("Ekspor / Simpan Log", color = Color(0xFFF8F8F2)) },
+            leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null, tint = Color(0xFF8BE9FD)) },
             onClick = {
                 onDismissRequest()
                 onExportLogs()
@@ -79,19 +72,19 @@ fun TerminalMoreAction(
         )
 
         DropdownMenuItem(
-            text = { Text("Bersihkan Layar") },
-            leadingIcon = { Icon(Icons.Rounded.CleaningServices, contentDescription = null) },
+            text = { Text("Bersihkan Layar", color = Color(0xFFF8F8F2)) },
+            leadingIcon = { Icon(Icons.Rounded.CleaningServices, contentDescription = null, tint = Color(0xFF8BE9FD)) },
             onClick = {
                 onDismissRequest()
                 onClearOutput()
             }
         )
 
-        HorizontalDivider()
+        HorizontalDivider(color = Color(0xFF44475A))
 
         DropdownMenuItem(
-            text = { Text("Buka Code Editor") },
-            leadingIcon = { Icon(Icons.Rounded.Code, contentDescription = null) },
+            text = { Text("Buka Code Editor", color = Color(0xFFF8F8F2)) },
+            leadingIcon = { Icon(Icons.Rounded.Code, contentDescription = null, tint = Color(0xFF50FA7B)) },
             onClick = {
                 onDismissRequest()
                 onOpenEditor()
@@ -99,49 +92,19 @@ fun TerminalMoreAction(
         )
 
         DropdownMenuItem(
-            text = { Text("Browser View") },
-            leadingIcon = { Icon(Icons.Rounded.Language, contentDescription = null) },
+            text = { Text("Browser View", color = Color(0xFFF8F8F2)) },
+            leadingIcon = { Icon(Icons.Rounded.Language, contentDescription = null, tint = Color(0xFFBD93F9)) },
             onClick = {
                 onDismissRequest()
                 onOpenBrowser()
             }
         )
 
-        HorizontalDivider()
+        HorizontalDivider(color = Color(0xFF44475A))
 
         DropdownMenuItem(
-            text = { Text(if (isExtraKeysVisible) "Sembunyikan Tombol Ekstra" else "Tampilkan Tombol Ekstra") },
-            leadingIcon = { Icon(Icons.Rounded.Keyboard, contentDescription = null) },
-            trailingIcon = {
-                if (isExtraKeysVisible) {
-                    Icon(Icons.Rounded.Check, contentDescription = null)
-                }
-            },
-            onClick = {
-                onDismissRequest()
-                onToggleExtraKeys()
-            }
-        )
-
-        DropdownMenuItem(
-            text = { Text(if (keepScreenOn) "Layar Tetap Nyala (Aktif)" else "Layar Tetap Nyala (Mati)") },
-            leadingIcon = { Icon(Icons.Rounded.LightMode, contentDescription = null) },
-            trailingIcon = {
-                if (keepScreenOn) {
-                    Icon(Icons.Rounded.Check, contentDescription = null)
-                }
-            },
-            onClick = {
-                onDismissRequest()
-                onToggleKeepScreenOn()
-            }
-        )
-
-        HorizontalDivider()
-
-        DropdownMenuItem(
-            text = { Text("Pengaturan Cepat") },
-            leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null) },
+            text = { Text("Pengaturan Cepat", color = Color(0xFFF8F8F2)) },
+            leadingIcon = { Icon(Icons.Rounded.Tune, contentDescription = null, tint = Color(0xFF00E5CC)) },
             onClick = {
                 onDismissRequest()
                 onOpenQuickSettings()
@@ -149,8 +112,8 @@ fun TerminalMoreAction(
         )
 
         DropdownMenuItem(
-            text = { Text("Reset Sesi Terminal") },
-            leadingIcon = { Icon(Icons.Rounded.RestartAlt, contentDescription = null) },
+            text = { Text("Reset Sesi Terminal", color = Color(0xFFF8F8F2)) },
+            leadingIcon = { Icon(Icons.Rounded.RestartAlt, contentDescription = null, tint = Color(0xFFFFB86C)) },
             onClick = {
                 onDismissRequest()
                 onResetSession()
@@ -158,8 +121,8 @@ fun TerminalMoreAction(
         )
 
         DropdownMenuItem(
-            text = { Text("Pengaturan Kontainer") },
-            leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+            text = { Text("Pengaturan Kontainer", color = Color(0xFFF8F8F2)) },
+            leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null, tint = Color(0xFF6272A4)) },
             onClick = {
                 onDismissRequest()
                 onOpenSettings()

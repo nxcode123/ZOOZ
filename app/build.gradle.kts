@@ -52,14 +52,12 @@ android {
             pickFirsts += listOf(
                 "**/libproot.so",
                 "**/libload-libproot.so",
-                "**/load-libproot.so",
                 "**/libbusybox.so",
                 "**/libzooz_backend.so"
             )
             doNotStrip += listOf(
                 "**/libproot.so",
                 "**/libload-libproot.so",
-                "**/load-libproot.so",
                 "**/libbusybox.so",
                 "**/libzooz_backend.so"
             )

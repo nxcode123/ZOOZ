@@ -1,0 +1,5 @@
+# Keep rules for ZOOZ Native Bridge JNI bindings
+-keep class com.nxc.zooz.data.nativebridge.** { *; }
+-keepclassmembers class com.nxc.zooz.data.nativebridge.** { *; }
+-keep class com.nxc.zooz.data.nativebridge.NativeVncBridge { *; }
+-keep class com.nxc.zooz.data.nativebridge.NativeEditorBridge { *; }

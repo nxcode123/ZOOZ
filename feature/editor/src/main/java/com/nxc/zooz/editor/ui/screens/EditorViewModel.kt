@@ -10,16 +10,13 @@ import com.nxc.zooz.container.repository.RootfsRepository
 import com.nxc.zooz.core.coroutine.DispatcherProvider
 import com.nxc.zooz.core.fs.RemovableStorageVolume
 import com.nxc.zooz.core.fs.StorageVolumeHelper
-import com.nxc.zooz.editor.data.settings.EditorSettingsStore
-import com.nxc.zooz.editor.domain.model.AutoSaveMode
-import com.nxc.zooz.editor.domain.model.EditorFileNode
-import com.nxc.zooz.editor.domain.model.EditorTab
-import com.nxc.zooz.editor.domain.model.EditorUiEffect
-import com.nxc.zooz.editor.domain.model.EditorUiState
-import com.nxc.zooz.editor.domain.model.ExplorerClipboard
-import com.nxc.zooz.editor.domain.model.ExplorerClipboardMode
-import com.nxc.zooz.editor.domain.model.ExplorerRootMode
-import com.nxc.zooz.editor.domain.model.FilePropertiesInfo
+import com.nxc.zooz.editor.storage.EditorSettingsStore
+import com.nxc.zooz.editor.model.*
+import com.nxc.zooz.editor.manager.EditorDocumentManager
+import com.nxc.zooz.editor.storage.EditorFileStorage
+import com.nxc.zooz.editor.analysis.DocumentAnalyzer
+import com.nxc.zooz.editor.threading.EditorDispatchers
+import com.nxc.zooz.editor.bridge.RustEditorBridge
 import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -37,6 +34,33 @@ class EditorViewModel(
     private val rootfsRepository: RootfsRepository,
     private val dispatchers: DispatcherProvider
 ) : ViewModel() {
+
+    val documentManager = EditorDocumentManager()
+
+    fun getRegisteredExtensions(context: Context): List<Triple<com.nxc.zooz.editor.plugin.api.ExtensionManifest, Boolean, Boolean>> {
+        documentManager.pluginManager.ensureContext(context)
+        return documentManager.pluginManager.getRegisteredExtensions()
+    }
+
+    fun rescanExtensions(context: Context): List<Triple<com.nxc.zooz.editor.plugin.api.ExtensionManifest, Boolean, Boolean>> {
+        documentManager.pluginManager.rescanExternalExtensions(context)
+        return documentManager.pluginManager.getRegisteredExtensions()
+    }
+
+    fun setExtensionEnabled(pluginId: String, enabled: Boolean, context: Context) {
+        documentManager.pluginManager.ensureContext(context)
+        documentManager.pluginManager.setEnabled(pluginId, enabled)
+    }
+
+    fun executeExtensionCommand(commandId: String, context: Context) {
+        documentManager.pluginManager.ensureContext(context)
+        val success = documentManager.pluginManager.executeCommand(commandId)
+        if (success) {
+            viewModelScope.launch {
+                _effects.send(EditorUiEffect.ShowSnackbar("Command executed successfully"))
+            }
+        }
+    }
 
     private val _uiState = MutableStateFlow(EditorUiState(containerId = containerId, isLoading = true))
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
@@ -384,6 +408,34 @@ class EditorViewModel(
                 }
             }
 
+            var bufferId = try {
+                EditorFileStorage.openFile(pathKey)
+            } catch (t: Throwable) {
+                val errorMsg = "Gagal membuka native editor untuk $fileName: ${t.localizedMessage ?: t.message}"
+                _effects.send(EditorUiEffect.ShowSnackbar(errorMsg))
+                -1L
+            }
+
+            if (bufferId < 0) {
+                bufferId = try {
+                    RustEditorBridge.createEmptyBuffer().also { id ->
+                        if (id >= 0 && textContent.isNotEmpty()) {
+                            RustEditorBridge.applyEdit(id, 0, 0, textContent)
+                        }
+                    }
+                } catch (t: Throwable) {
+                    val errorMsg = "Gagal membuat buffer kosong untuk $fileName: ${t.localizedMessage ?: t.message}"
+                    _effects.send(EditorUiEffect.ShowSnackbar(errorMsg))
+                    -1L
+                }
+            }
+
+            if (bufferId < 0) {
+                val errorMsg = "Gagal membuat buffer editor untuk $fileName (Native error)"
+                _effects.send(EditorUiEffect.ShowSnackbar(errorMsg))
+            }
+
+            val lineCount = if (bufferId >= 0) try { RustEditorBridge.getLineCount(bufferId) } catch (_: Throwable) { 0 } else 0
             val newTab = EditorTab(
                 filePath = pathKey,
                 fileName = fileName,
@@ -391,7 +443,10 @@ class EditorViewModel(
                 initialContent = textContent,
                 isDirty = false,
                 isSaf = fileNode.isSaf,
-                documentUriString = fileNode.documentUriString
+                documentUriString = fileNode.documentUriString,
+                bufferId = bufferId,
+                documentRevision = 0L,
+                lineCount = lineCount
             )
 
             _uiState.update {
@@ -448,14 +503,27 @@ class EditorViewModel(
     private fun openFileLegacy(file: File) {
         viewModelScope.launch(dispatchers.io) {
             if (!file.exists() || file.isDirectory) return@launch
-            val node = EditorFileNode(name = file.name, absolutePath = file.absolutePath, isDirectory = false, isSaf = false)
-            val textContent = file.readText(Charsets.UTF_8)
+            val textContent = try { file.readText(Charsets.UTF_8) } catch (_: Exception) { "" }
+            var bufferId = try { EditorFileStorage.openFile(file.absolutePath) } catch (_: Throwable) { -1L }
+            if (bufferId < 0) {
+                bufferId = try {
+                    RustEditorBridge.createEmptyBuffer().also { id ->
+                        if (id >= 0 && textContent.isNotEmpty()) {
+                            RustEditorBridge.applyEdit(id, 0, 0, textContent)
+                        }
+                    }
+                } catch (_: Throwable) { -1L }
+            }
+            val lineCount = if (bufferId >= 0) try { RustEditorBridge.getLineCount(bufferId) } catch (_: Throwable) { 0 } else 0
             val newTab = EditorTab(
                 filePath = file.absolutePath,
                 fileName = file.name,
                 content = textContent,
                 initialContent = textContent,
-                isDirty = false
+                isDirty = false,
+                bufferId = bufferId,
+                documentRevision = 0L,
+                lineCount = lineCount
             )
             _uiState.update {
                 it.copy(
@@ -525,10 +593,29 @@ class EditorViewModel(
                 }
             }
         }
-        _uiState.update { it.copy(activeTabPath = filePath) }
+        _uiState.update { state ->
+            val targetTab = state.tabs.firstOrNull { it.filePath == filePath }
+            if (targetTab != null && targetTab.bufferId >= 0) {
+                val updatedLineCount = RustEditorBridge.getLineCount(targetTab.bufferId)
+                val updatedTabs = state.tabs.map { tab ->
+                    if (tab.filePath == filePath) {
+                        tab.copy(lineCount = updatedLineCount)
+                    } else {
+                        tab
+                    }
+                }
+                state.copy(tabs = updatedTabs, activeTabPath = filePath)
+            } else {
+                state.copy(activeTabPath = filePath)
+            }
+        }
     }
 
     fun closeTab(filePath: String) {
+        val tab = _uiState.value.tabs.firstOrNull { it.filePath == filePath }
+        if (tab != null && tab.bufferId >= 0) {
+            EditorFileStorage.closeBuffer(tab.bufferId)
+        }
         _uiState.update { state ->
             val updatedTabs = state.tabs.filterNot { it.filePath == filePath }
             val nextActivePath = if (state.activeTabPath == filePath) {
@@ -608,11 +695,20 @@ class EditorViewModel(
             runCatching {
                 if (tab.isSaf && tab.documentUriString != null) {
                     val uri = Uri.parse(tab.documentUriString)
+                    val lineCount = try { RustEditorBridge.getLineCount(tab.bufferId) } catch (_: Throwable) { 0 }
+                    val lines = if (lineCount > 0) try { RustEditorBridge.getLines(tab.bufferId, 0, lineCount) } catch (_: Throwable) { emptyList() } else emptyList()
+                    val fullText = lines.joinToString("\n")
                     context.contentResolver.openOutputStream(uri, "wt")?.use { stream ->
-                        stream.writer(Charsets.UTF_8).write(tab.content)
+                        stream.writer(Charsets.UTF_8).write(fullText)
                     } ?: throw Exception("Gagal membuka OutputStream SAF")
                 } else {
-                    File(tab.filePath).writeText(tab.content)
+                    val saved = documentManager.save(tab.bufferId, tab.filePath)
+                    if (!saved) {
+                        val lineCount = try { RustEditorBridge.getLineCount(tab.bufferId) } catch (_: Throwable) { 0 }
+                        val lines = if (lineCount > 0) try { RustEditorBridge.getLines(tab.bufferId, 0, lineCount) } catch (_: Throwable) { emptyList() } else emptyList()
+                        val fullText = lines.joinToString("\n")
+                        File(tab.filePath).writeText(fullText, Charsets.UTF_8)
+                    }
                 }
             }.onSuccess {
                 closeTab(filePath)
@@ -623,12 +719,14 @@ class EditorViewModel(
         }
     }
 
-    fun onContentChanged(filePath: String, updatedContent: String, context: Context? = null) {
+    fun markActiveTabDirty(filePath: String, context: Context? = null) {
         _uiState.update { state ->
             val updatedTabs = state.tabs.map { tab ->
                 if (tab.filePath == filePath) {
-                    val isDirty = updatedContent != tab.initialContent
-                    tab.copy(content = updatedContent, isDirty = isDirty)
+                    tab.copy(
+                        isDirty = true,
+                        documentRevision = tab.documentRevision + 1
+                    )
                 } else {
                     tab
                 }
@@ -654,18 +752,26 @@ class EditorViewModel(
             try {
                 if (activeTab.isSaf && activeTab.documentUriString != null) {
                     val uri = Uri.parse(activeTab.documentUriString)
+                    val lineCount = try { RustEditorBridge.getLineCount(activeTab.bufferId) } catch (_: Throwable) { 0 }
+                    val lines = if (lineCount > 0) try { RustEditorBridge.getLines(activeTab.bufferId, 0, lineCount) } catch (_: Throwable) { emptyList() } else emptyList()
+                    val fullText = lines.joinToString("\n")
                     context.contentResolver.openOutputStream(uri, "wt")?.use { stream ->
-                        stream.writer(Charsets.UTF_8).write(activeTab.content)
+                        stream.writer(Charsets.UTF_8).write(fullText)
                     } ?: throw Exception("Gagal membuka OutputStream SAF")
                 } else {
-                    val file = File(activeTab.filePath)
-                    file.writeText(activeTab.content, Charsets.UTF_8)
+                    val saved = documentManager.save(activeTab.bufferId, activeTab.filePath)
+                    if (!saved) {
+                        val lineCount = try { RustEditorBridge.getLineCount(activeTab.bufferId) } catch (_: Throwable) { 0 }
+                        val lines = if (lineCount > 0) try { RustEditorBridge.getLines(activeTab.bufferId, 0, lineCount) } catch (_: Throwable) { emptyList() } else emptyList()
+                        val fullText = lines.joinToString("\n")
+                        File(activeTab.filePath).writeText(fullText, Charsets.UTF_8)
+                    }
                 }
 
                 _uiState.update { state ->
                     val updatedTabs = state.tabs.map { tab ->
                         if (tab.filePath == activeTab.filePath) {
-                            tab.copy(initialContent = activeTab.content, isDirty = false)
+                            tab.copy(isDirty = false)
                         } else {
                             tab
                         }
@@ -998,6 +1104,23 @@ class EditorViewModel(
                 }
             }
         )
+    }
+
+    fun undo(bufferId: Long) {
+        if (bufferId < 0) return
+        RustEditorBridge.undo(bufferId)
+    }
+
+    fun redo(bufferId: Long) {
+        if (bufferId < 0) return
+        RustEditorBridge.redo(bufferId)
+    }
+
+    fun insertText(bufferId: Long, text: String) {
+        if (bufferId < 0) return
+        val lineCount = RustEditorBridge.getLineCount(bufferId)
+        val fullText = RustEditorBridge.getLines(bufferId, 0, lineCount).joinToString("\n")
+        RustEditorBridge.applyEdit(bufferId, fullText.length, fullText.length, text)
     }
 
     companion object {

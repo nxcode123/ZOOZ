@@ -1,42 +1,77 @@
 package com.nxc.zooz.browser.ui
 
+import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.net.http.SslError
+import android.os.Bundle
+import android.os.Environment
+import android.view.View
 import android.view.ViewGroup
-import android.webkit.ConsoleMessage
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.webkit.*
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
+
+private const val MAX_LOGS = 500
+private val DEV_PORTS = listOf(3000, 5173, 8000, 8080, 8888)
+
+private data class LogEntry(val level: ConsoleMessage.MessageLevel, val text: String)
+
+/**
+ * BrowserStateManager tidak boleh menyimpan referensi WebView, Activity, atau Context Activity,
+ * agar tidak terjadi memory leak.
+ */
+private object BrowserStateManager {
+    var currentUrl: String = "http://localhost:3000"
+    var isDesktopMode: Boolean = false
+    var webViewHistoryState: Bundle? = null
+    val logs: SnapshotStateList<LogEntry> = mutableStateListOf()
+}
+
+private val LOCAL_HOST = Regex(
+    """localhost|.+\.local|(127|10)(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}"""
+)
+
+private fun isLocalUrl(url: String): Boolean {
+    val uri = Uri.parse(url)
+    val host = uri.host ?: return false
+    return LOCAL_HOST.matches(host)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,244 +81,255 @@ fun BrowserScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val clipboardManager = LocalClipboardManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
 
-    var urlInput by remember { mutableStateOf(initialUrl) }
-    var currentUrl by remember { mutableStateOf(initialUrl) }
-    var pageTitle by remember { mutableStateOf("") }
+    if (BrowserStateManager.currentUrl == "http://localhost:3000" && initialUrl != "http://localhost:3000") {
+        BrowserStateManager.currentUrl = normalizeUrl(initialUrl)
+    }
+
+    var currentUrl by remember { mutableStateOf(BrowserStateManager.currentUrl) }
+    var urlInput by remember { mutableStateOf(currentUrl) }
+    var isDesktopMode by remember { mutableStateOf(BrowserStateManager.isDesktopMode) }
+    var isEditing by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
-    var loadProgress by remember { mutableIntStateOf(0) }
+    var progress by remember { mutableIntStateOf(0) }
     var canGoBack by remember { mutableStateOf(false) }
     var canGoForward by remember { mutableStateOf(false) }
-    var isDesktopMode by remember { mutableStateOf(false) }
-
-    var webViewInstance by remember { mutableStateOf<WebView?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
-    var showConsoleSheet by remember { mutableStateOf(false) }
+    var showConsole by remember { mutableStateOf(false) }
+    var webView by remember { mutableStateOf<WebView?>(null) }
 
-    val consoleLogs = remember { mutableStateListOf<String>() }
+    var customView by remember { mutableStateOf<View?>(null) }
+    var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
 
-    val defaultMobileUa = remember {
-        WebView(context).settings.userAgentString
+    val exitFullscreen = remember {
+        {
+            val cb = customViewCallback
+            val v = customView
+            customView = null
+            customViewCallback = null
+            v?.let { view ->
+                (view.parent as? ViewGroup)?.removeView(view)
+            }
+            cb?.onCustomViewHidden()
+        }
     }
-    val desktopUa = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
 
-    BackHandler(enabled = canGoBack) {
-        webViewInstance?.goBack()
+    DisposableEffect(Unit) {
+        onDispose {
+            exitFullscreen()
+        }
+    }
+
+    val mobileUa = remember { WebSettings.getDefaultUserAgent(context) }
+    val desktopUa = remember(mobileUa) {
+        mobileUa
+            .replace(Regex("""\(Linux; Android[^)]*\)"""), "(X11; Linux x86_64)")
+            .replace("Version/4.0 ", "")
+            .replace(" Mobile", "")
+    }
+
+    var fileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        fileCallback?.onReceiveValue(
+            WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        )
+        fileCallback = null
+    }
+
+    fun syncNavigation(view: WebView?, url: String?) {
+        url?.let {
+            currentUrl = it
+            BrowserStateManager.currentUrl = it
+            if (!isEditing) urlInput = it
+        }
+        canGoBack = view?.canGoBack() == true
+        canGoForward = view?.canGoForward() == true
+    }
+
+    fun load(raw: String) {
+        val target = normalizeUrl(raw)
+        if (target.isEmpty()) return
+        focusManager.clearFocus()
+        errorText = null
+        currentUrl = target
+        BrowserStateManager.currentUrl = target
+        urlInput = target
+        webView?.let {
+            it.settings.cacheMode = if (isLocalUrl(target)) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+            it.loadUrl(target)
+        }
+    }
+
+    BackHandler {
+        when {
+            customView != null -> {
+                exitFullscreen()
+            }
+            canGoBack -> {
+                webView?.goBack()
+            }
+            else -> {
+                onBack()
+            }
+        }
     }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.statusBars)
-            ) {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(
-                                text = pageTitle.ifBlank { "In-App Dev Browser" },
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = currentUrl,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali")
-                        }
-                    },
-                    actions = {
-                        IconButton(
-                            onClick = {
-                                if (isLoading) {
-                                    webViewInstance?.stopLoading()
-                                } else {
-                                    webViewInstance?.reload()
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = if (isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
-                                contentDescription = if (isLoading) "Hentikan" else "Muat Ulang"
-                            )
-                        }
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = "Menu Browser")
-                        }
-
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(if (isDesktopMode) "Mode Mobile" else "Mode Desktop") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = if (isDesktopMode) Icons.Rounded.PhoneAndroid else Icons.Rounded.DesktopMac,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    isDesktopMode = !isDesktopMode
-                                    webViewInstance?.settings?.userAgentString = if (isDesktopMode) desktopUa else defaultMobileUa
-                                    webViewInstance?.reload()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Log Konsol JS (${consoleLogs.size})") },
-                                leadingIcon = { Icon(Icons.Rounded.Terminal, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    showConsoleSheet = true
-                                }
-                            )
-                            HorizontalDivider()
-                            DropdownMenuItem(
-                                text = { Text("Buka di Browser Eksternal") },
-                                leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, contentDescription = null) },
-                                onClick = {
-                                    menuExpanded = false
-                                    runCatching {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(currentUrl))
-                                        context.startActivity(intent)
-                                    }.onFailure {
-                                        Toast.makeText(context, "Gagal membuka URL", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                            )
-                        }
-                    }
-                )
-
-                // Address Bar Row
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh
-                ) {
+            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column(Modifier.fillMaxWidth().statusBarsPadding()) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        modifier = Modifier.fillMaxWidth().padding(4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(
-                            onClick = { webViewInstance?.goBack() },
-                            enabled = canGoBack,
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Rounded.Close, "Tutup browser")
                         }
-                        IconButton(
-                            onClick = { webViewInstance?.goForward() },
-                            enabled = canGoForward,
-                            modifier = Modifier.size(36.dp)
+                        Surface(
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(20.dp))
-                        }
-
-                        OutlinedTextField(
-                            value = urlInput,
-                            onValueChange = { urlInput = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Uri,
-                                imeAction = ImeAction.Go
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onGo = {
-                                    keyboardController?.hide()
-                                    var target = urlInput.trim()
-                                    if (!target.startsWith("http://") && !target.startsWith("https://")) {
-                                        target = "http://$target"
-                                        urlInput = target
+                            BasicTextField(
+                                value = urlInput,
+                                onValueChange = { urlInput = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurface
+                                ),
+                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Uri,
+                                    imeAction = ImeAction.Go
+                                ),
+                                keyboardActions = KeyboardActions(onGo = { load(urlInput) }),
+                                modifier = Modifier
+                                    .onFocusChanged { isEditing = it.isFocused }
+                                    .fillMaxWidth(),
+                                decorationBox = { field ->
+                                    Box(
+                                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                                        contentAlignment = Alignment.CenterStart
+                                    ) {
+                                        if (urlInput.isEmpty()) {
+                                            Text(
+                                                "Alamat, port, atau pencarian",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        field()
                                     }
-                                    webViewInstance?.loadUrl(target)
-                                },
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp),
-                            shape = RoundedCornerShape(20.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                            )
-                        )
-
-                        IconButton(
-                            onClick = {
-                                keyboardController?.hide()
-                                var target = urlInput.trim()
-                                if (!target.startsWith("http://") && !target.startsWith("https://")) {
-                                    target = "http://$target"
-                                    urlInput = target
                                 }
-                                webViewInstance?.loadUrl(target)
-                            },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(Icons.Rounded.Search, contentDescription = "Go", modifier = Modifier.size(20.dp))
+                            )
+                        }
+                        IconButton(onClick = {
+                            if (isLoading) webView?.stopLoading() else webView?.reload()
+                        }) {
+                            Icon(
+                                if (isLoading) Icons.Rounded.Close else Icons.Rounded.Refresh,
+                                if (isLoading) "Hentikan" else "Muat ulang"
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(Icons.Rounded.MoreVert, "Menu browser")
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(if (isDesktopMode) "Mode mobile" else "Mode desktop") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (isDesktopMode) Icons.Rounded.PhoneAndroid else Icons.Rounded.DesktopMac,
+                                            null
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        isDesktopMode = !isDesktopMode
+                                        BrowserStateManager.isDesktopMode = isDesktopMode
+                                        webView?.settings?.apply {
+                                            userAgentString = if (isDesktopMode) desktopUa else mobileUa
+                                        }
+                                        webView?.reload()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Konsol JS (${BrowserStateManager.logs.size})") },
+                                    leadingIcon = { Icon(Icons.Rounded.Terminal, null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        showConsole = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Buka di browser eksternal") },
+                                    leadingIcon = { Icon(Icons.Rounded.OpenInBrowser, null) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        openExternal(context, Uri.parse(currentUrl))
+                                    }
+                                )
+                            }
                         }
                     }
-                }
 
-                // Quick Port Presets Chips
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val ports = listOf("3000", "5173", "8000", "8080", "8888")
-                    ports.forEach { port ->
-                        AssistChip(
-                            onClick = {
-                                val target = "http://localhost:$port"
-                                urlInput = target
-                                currentUrl = target
-                                webViewInstance?.loadUrl(target)
-                            },
-                            label = { Text(":$port") }
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = { webView?.goBack() }, enabled = canGoBack) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Mundur")
+                        }
+                        IconButton(onClick = { webView?.goForward() }, enabled = canGoForward) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Maju")
+                        }
+                        Row(
+                            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            DEV_PORTS.forEach { port ->
+                                val uri = Uri.parse(currentUrl)
+                                FilterChip(
+                                    selected = uri.port == port && isLocalUrl(currentUrl),
+                                    onClick = { load("http://localhost:$port") },
+                                    label = { Text(":$port") }
+                                )
+                            }
+                        }
                     }
-                }
 
-                if (isLoading) {
-                    LinearProgressIndicator(
-                        progress = { loadProgress / 100f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                    )
+                    Box(Modifier.fillMaxWidth().height(2.dp)) {
+                        if (isLoading) {
+                            LinearProgressIndicator(
+                                progress = { progress / 100f },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
                 }
             }
         }
     ) { padding ->
         Box(
-            modifier = Modifier
+            Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .consumeWindowInsets(padding)
+                .imePadding()
         ) {
             AndroidView(
+                modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
                         layoutParams = ViewGroup.LayoutParams(
@@ -295,123 +341,267 @@ fun BrowserScreen(
                             domStorageEnabled = true
                             useWideViewPort = true
                             loadWithOverviewMode = true
-                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            setSupportZoom(true)
                             builtInZoomControls = true
                             displayZoomControls = false
+                            allowFileAccess = false
+                            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            cacheMode = if (isLocalUrl(BrowserStateManager.currentUrl)) {
+                                WebSettings.LOAD_NO_CACHE
+                            } else {
+                                WebSettings.LOAD_DEFAULT
+                            }
+                            userAgentString = if (isDesktopMode) desktopUa else mobileUa
                         }
 
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                                super.onPageStarted(view, url, favicon)
                                 isLoading = true
+                                errorText = null
                                 url?.let {
-                                    currentUrl = it
-                                    urlInput = it
+                                    view?.settings?.cacheMode = if (isLocalUrl(it)) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
                                 }
-                                canGoBack = canGoBack()
-                                canGoForward = canGoForward()
+                                syncNavigation(view, url)
                             }
 
                             override fun onPageFinished(view: WebView?, url: String?) {
-                                super.onPageFinished(view, url)
                                 isLoading = false
-                                url?.let {
-                                    currentUrl = it
-                                    urlInput = it
+                                syncNavigation(view, url)
+                                if (isDesktopMode) {
+                                    view?.evaluateJavascript(
+                                        "document.querySelector('meta[name=viewport]')?.setAttribute('content','width=1280')",
+                                        null
+                                    )
                                 }
-                                view?.title?.let { pageTitle = it }
-                                canGoBack = canGoBack()
-                                canGoForward = canGoForward()
+                            }
+
+                            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                                syncNavigation(view, url)
+                            }
+
+                            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                                if (request?.isForMainFrame == true) {
+                                    errorText = error?.description?.toString() ?: "Kesalahan tidak diketahui"
+                                }
+                            }
+
+                            override fun onReceivedHttpError(view: WebView?, request: WebResourceRequest?, errorResponse: WebResourceResponse?) {
+                                // Jangan tutupi halaman dengan layar error untuk respons 404/500, agar halaman error dari dev server tetap terlihat.
+                            }
+
+                            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                                handler?.cancel()
+                                if (error?.url?.trimEnd('/') == currentUrl.trimEnd('/')) {
+                                    errorText = "Sertifikat SSL halaman ini tidak valid"
+                                }
                             }
 
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                                return false
+                                val uri = request?.url ?: return false
+                                val scheme = uri.scheme?.lowercase() ?: ""
+                                if (scheme in listOf("http", "https", "about", "data", "blob")) {
+                                    return false
+                                }
+                                if (request.hasGesture()) {
+                                    openExternal(context, uri)
+                                }
+                                return true
                             }
                         }
 
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                super.onProgressChanged(view, newProgress)
-                                loadProgress = newProgress
+                                progress = newProgress
                             }
 
-                            override fun onReceivedTitle(view: WebView?, title: String?) {
-                                super.onReceivedTitle(view, title)
-                                title?.let { pageTitle = it }
+                            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                                if (customView != null) {
+                                    callback?.onCustomViewHidden()
+                                    return
+                                }
+                                customView = view
+                                customViewCallback = callback
+                                view?.setBackgroundColor(android.graphics.Color.BLACK)
+                                webView?.rootView?.let { rootView ->
+                                    (rootView as? ViewGroup)?.addView(
+                                        view,
+                                        ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                    )
+                                }
+                            }
+
+                            override fun onHideCustomView() {
+                                exitFullscreen()
                             }
 
                             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                                consoleMessage?.let { msg ->
-                                    val logEntry = "[${msg.messageLevel()}] ${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})"
-                                    consoleLogs.add(logEntry)
-                                }
-                                return super.onConsoleMessage(consoleMessage)
+                                val msg = consoleMessage ?: return false
+                                val logs = BrowserStateManager.logs
+                                if (logs.size >= MAX_LOGS) logs.removeAt(0)
+                                logs.add(
+                                    LogEntry(
+                                        msg.messageLevel(),
+                                        "[${msg.messageLevel()}] ${msg.message()} (${msg.sourceId()}:${msg.lineNumber()})"
+                                    )
+                                )
+                                return true
+                            }
+
+                            override fun onShowFileChooser(
+                                webView: WebView?,
+                                filePathCallback: ValueCallback<Array<Uri>>?,
+                                fileChooserParams: FileChooserParams?
+                            ): Boolean {
+                                val intent = fileChooserParams?.createIntent() ?: return false
+                                fileCallback?.onReceiveValue(null)
+                                fileCallback = filePathCallback
+                                return runCatching { filePicker.launch(intent) }
+                                    .onFailure { fileCallback = null }
+                                    .isSuccess
                             }
                         }
 
-                        loadUrl(initialUrl)
-                        webViewInstance = this
+                        setDownloadListener { url, _, contentDisposition, mimetype, _ ->
+                            runCatching {
+                                val request = DownloadManager.Request(Uri.parse(url)).apply {
+                                    setMimeType(mimetype)
+                                    val filename = URLUtil.guessFileName(url, contentDisposition, mimetype)
+                                    setTitle(filename)
+                                    setDescription("Mengunduh $filename")
+                                    setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                                        setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
+                                    } else {
+                                        setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, filename)
+                                    }
+                                }
+                                val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                                dm.enqueue(request)
+                                Toast.makeText(context, "Mengunduh file...", Toast.LENGTH_SHORT).show()
+                            }.onFailure {
+                                Toast.makeText(context, "Gagal mengunduh file", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+
+                        webView = this
+                        BrowserStateManager.webViewHistoryState?.let { bundle ->
+                            restoreState(bundle)
+                        } ?: loadUrl(BrowserStateManager.currentUrl)
                     }
                 },
-                update = { view ->
-                    webViewInstance = view
-                },
-                modifier = Modifier.fillMaxSize()
+                onRelease = { view ->
+                    val bundle = Bundle()
+                    view.saveState(bundle)
+                    BrowserStateManager.webViewHistoryState = bundle
+                    webView = null
+                    view.stopLoading()
+                    view.destroy()
+                }
             )
+
+            errorText?.let { message ->
+                Surface(Modifier.fillMaxSize().zIndex(5f)) {
+                    Column(
+                        modifier = Modifier.padding(32.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text("Halaman tidak bisa dibuka", style = MaterialTheme.typography.titleMedium)
+                        Text(message, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                        Text(
+                            "Untuk localhost, pastikan server di terminal sudah berjalan dan port-nya sesuai.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Button(onClick = {
+                            errorText = null
+                            webView?.let {
+                                if (it.url.isNullOrEmpty()) it.loadUrl(currentUrl) else it.reload()
+                            }
+                        }) { Text("Coba lagi") }
+                    }
+                }
+            }
         }
     }
 
-    if (showConsoleSheet) {
-        ModalBottomSheet(
-            onDismissRequest = { showConsoleSheet = false }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight(0.6f)
-                    .padding(16.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+    if (showConsole) {
+        val logs = BrowserStateManager.logs
+        val listState = rememberLazyListState()
+        LaunchedEffect(logs.size) {
+            if (logs.isNotEmpty()) listState.scrollToItem(logs.lastIndex)
+        }
+        ModalBottomSheet(onDismissRequest = { showConsole = false }) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight(0.6f).padding(horizontal = 16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "JavaScript Console Logs (${consoleLogs.size})",
-                        style = MaterialTheme.typography.titleMedium
+                        "Konsol JS (${logs.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { consoleLogs.clear() }) {
-                            Text("Bersihkan")
-                        }
-                        TextButton(onClick = {
-                            clipboardManager.setText(AnnotatedString(consoleLogs.joinToString("\n")))
-                            Toast.makeText(context, "Log disalin", Toast.LENGTH_SHORT).show()
-                        }) {
-                            Text("Salin")
-                        }
+                    TextButton(onClick = { logs.clear() }, enabled = logs.isNotEmpty()) {
+                        Text("Bersihkan")
                     }
+                    TextButton(
+                        enabled = logs.isNotEmpty(),
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(
+                                ClipData.newPlainText("Log konsol", logs.joinToString("\n") { it.text })
+                            )
+                            Toast.makeText(context, "Log disalin", Toast.LENGTH_SHORT).show()
+                        }
+                    ) { Text("Salin") }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider()
-                Spacer(modifier = Modifier.height(8.dp))
-
+                if (logs.isEmpty()) {
+                    Text("Belum ada log dari halaman ini.", Modifier.padding(top = 16.dp))
+                }
                 LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                    state = listState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    itemsIndexed(consoleLogs) { _, log ->
+                    items(logs) { log ->
                         Text(
-                            text = log,
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            log.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = when (log.level) {
+                                ConsoleMessage.MessageLevel.ERROR -> MaterialTheme.colorScheme.error
+                                ConsoleMessage.MessageLevel.WARNING -> MaterialTheme.colorScheme.tertiary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
                         )
                     }
                 }
             }
         }
+    }
+}
+
+private fun openExternal(context: Context, uri: Uri) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, uri)) }
+        .onFailure { Toast.makeText(context, "Gagal membuka URL", Toast.LENGTH_SHORT).show() }
+}
+
+/** "3000" / ":3000" -> localhost, host lokal -> http, domain -> https, teks biasa -> pencarian, 0.0.0.0 -> 127.0.0.1. */
+private fun normalizeUrl(raw: String): String {
+    val text = raw.trim().replace(Regex("""^(https?://)?0\.0\.0\.0""")) {
+        it.groupValues[1] + "127.0.0.1"
+    }
+    val cleanText = text.removePrefix(":")
+    if (cleanText.length in 2..5 && cleanText.all { it.isDigit() }) {
+        return "http://localhost:$cleanText"
+    }
+    val host = text.substringBefore('/').substringBefore('?').substringBefore(':')
+    return when {
+        text.isEmpty() -> ""
+        text.contains("://") || text.startsWith("about:") -> text
+        ' ' !in text && LOCAL_HOST.matches(host) -> "http://$text"
+        ' ' !in text && '.' in host -> "https://$text"
+        else -> "https://www.google.com/search?q=${Uri.encode(text)}"
     }
 }

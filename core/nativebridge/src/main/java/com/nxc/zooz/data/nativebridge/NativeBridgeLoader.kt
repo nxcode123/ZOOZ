@@ -18,7 +18,14 @@ object NativeBridgeLoader {
     }
 
     @Synchronized
-    fun ensureLoaded(): Boolean = loadNativeLibrary()
+    fun ensureLoaded(): Boolean {
+        if (isNativeReady) return true
+        val loaded = loadNativeLibrary()
+        if (!loaded && nativeLoadError != null) {
+            throw nativeLoadError!!
+        }
+        return loaded
+    }
 
     @Synchronized
     fun loadNativeLibrary(): Boolean {

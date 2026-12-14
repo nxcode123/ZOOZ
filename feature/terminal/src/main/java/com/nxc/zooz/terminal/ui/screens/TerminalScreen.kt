@@ -36,13 +36,13 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nxc.zooz.terminal.domain.model.SessionStatus
-import com.nxc.zooz.terminal.ui.components.RootfsMissingBanner
-import com.nxc.zooz.terminal.ui.components.TerminalBottomBar
-import com.nxc.zooz.terminal.ui.components.TerminalExtraKeysBar
-import com.nxc.zooz.terminal.ui.components.TerminalPos
-import com.nxc.zooz.terminal.ui.components.TerminalSearchBar
-import com.nxc.zooz.terminal.ui.components.TerminalTopBar
-import com.nxc.zooz.terminal.ui.components.TerminalViewport
+import com.nxc.zooz.terminal.ui.components.status.RootfsMissingBanner
+import com.nxc.zooz.terminal.ui.components.bars.TerminalBottomBar
+import com.nxc.zooz.terminal.ui.components.input.TerminalExtraKeysBar
+import com.nxc.zooz.terminal.ui.components.input.TerminalPos
+import com.nxc.zooz.terminal.ui.components.bars.TerminalSearchBar
+import com.nxc.zooz.terminal.ui.components.bars.TerminalTopBar
+import com.nxc.zooz.terminal.ui.components.viewport.TerminalViewport
 import com.nxc.zooz.terminal.ui.dialogs.TerminalConfirmDialog
 import com.nxc.zooz.terminal.ui.sheets.SessionManagerSheet
 import com.nxc.zooz.terminal.ui.sheets.TerminalDiagnosticsSheet
@@ -316,17 +316,7 @@ fun TerminalScreen(
                     viewModel.adjustFontSize(deltaSp)
                 },
                 onSendInput = { input ->
-                    val finalInput = when {
-                        uiState.ctrlActive && input.length == 1 -> {
-                            val c = input.lowercase().first()
-                            if (c in 'a'..'z') {
-                                (c.code - 'a'.code + 1).toChar().toString()
-                            } else input
-                        }
-                        uiState.altActive -> "\u001b$input"
-                        else -> input
-                    }
-                    viewModel.sendInput(finalInput)
+                    viewModel.sendInput(input)
                 },
                 onSendBackspace = { viewModel.sendBackspace() },
                 onShowSnackbar = { viewModel.showSnackbar(it) },
@@ -336,6 +326,10 @@ fun TerminalScreen(
                     selectionStart = start
                     selectionEnd = end
                 },
+                ctrlActive = uiState.ctrlActive,
+                altActive = uiState.altActive,
+                onResetCtrl = { viewModel.resetCtrl() },
+                onResetAlt = { viewModel.resetAlt() },
                 modifier = Modifier.weight(1f)
             )
         }

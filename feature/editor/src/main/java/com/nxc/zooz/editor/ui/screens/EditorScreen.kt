@@ -10,12 +10,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -39,20 +35,15 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nxc.zooz.editor.data.settings.EditorSettingsStore
-import com.nxc.zooz.editor.domain.model.AutoSaveMode
-import com.nxc.zooz.editor.domain.model.EditorFileNode
-import com.nxc.zooz.editor.domain.model.ExplorerRootMode
-import com.nxc.zooz.editor.domain.model.EditorUiEffect
-import com.nxc.zooz.editor.domain.model.FilePropertiesInfo
+import com.nxc.zooz.editor.storage.EditorSettingsStore
+import com.nxc.zooz.editor.model.*
 import com.nxc.zooz.editor.ui.components.EditorMoreAction
 import com.nxc.zooz.editor.ui.components.ExplorerSidebar
-import com.nxc.zooz.editor.ui.components.SoraEditorView
+import com.nxc.zooz.editor.ui.components.ZoozCodeEditor
 import com.nxc.zooz.editor.ui.dialogs.*
 import com.nxc.zooz.editor.ui.sheets.OpenTabsSheet
-import com.nxc.zooz.editor.ui.theme.EditorTheme
-import io.github.rosemoe.sora.widget.CodeEditor
-import io.github.rosemoe.sora.widget.EditorSearcher
+import com.nxc.zooz.editor.ui.sheets.ExtensionsSheet
+import com.nxc.zooz.editor.theme.EditorTheme
 import java.io.File
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -90,9 +81,6 @@ fun EditorScreen(
     var currentLine by remember { mutableStateOf(1) }
     var currentCol by remember { mutableStateOf(1) }
 
-    // Editor CodeEditor instance reference for undo/redo/wordwrap/search/symbol insertion
-    var editorInstance by remember { mutableStateOf<CodeEditor?>(null) }
-
     // Dialog states for context menu actions
     var contextMenuNode by remember { mutableStateOf<EditorFileNode?>(null) }
     var showContextMenu by remember { mutableStateOf(false) }
@@ -106,6 +94,30 @@ fun EditorScreen(
     var propertiesInfo by remember { mutableStateOf<FilePropertiesInfo?>(null) }
 
     var showTabsSheet by remember { mutableStateOf(false) }
+    var showExtensionsSheet by remember { mutableStateOf(false) }
+
+    var showFindBar by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var replaceQuery by remember { mutableStateOf("") }
+    var matchCase by remember { mutableStateOf(false) }
+    var searchMatches by remember { mutableStateOf<List<SearchMatch>>(emptyList()) }
+    var currentMatchIndex by remember { mutableStateOf(0) }
+
+    val handleCursorOrTextChange: (Int, Int, String, Int) -> Unit = { line, col, _, _ ->
+        currentLine = line + 1
+        currentCol = col + 1
+    }
+
+    LaunchedEffect(searchQuery, matchCase, uiState.activeTab?.bufferId) {
+        val bufferId = uiState.activeTab?.bufferId ?: -1L
+        if (bufferId >= 0 && searchQuery.isNotBlank()) {
+            searchMatches = com.nxc.zooz.editor.bridge.RustEditorBridge.search(bufferId, searchQuery, matchCase)
+            currentMatchIndex = 0
+        } else {
+            searchMatches = emptyList()
+            currentMatchIndex = 0
+        }
+    }
 
     // Keep Screen On
     val localView = LocalView.current
@@ -208,7 +220,6 @@ fun EditorScreen(
             initialLine = currentLine,
             onDismiss = { showGoToLineDialog = false },
             onGoToLine = { targetLine ->
-                editorInstance?.jumpToLine(targetLine - 1)
                 showGoToLineDialog = false
             }
         )
@@ -324,6 +335,25 @@ fun EditorScreen(
             },
             onDismiss = {
                 showTabsSheet = false
+            }
+        )
+    }
+
+    if (showExtensionsSheet) {
+        ExtensionsSheet(
+            extensions = viewModel.getRegisteredExtensions(context),
+            onToggleEnabled = { pluginId, enabled ->
+                viewModel.setExtensionEnabled(pluginId, enabled, context)
+            },
+            onRunCommand = { commandId ->
+                viewModel.executeExtensionCommand(commandId, context)
+                showExtensionsSheet = false
+            },
+            onRefresh = {
+                viewModel.rescanExtensions(context)
+            },
+            onDismiss = {
+                showExtensionsSheet = false
             }
         )
     }
@@ -494,34 +524,14 @@ fun EditorScreen(
                             onDismissRequest = { moreExpanded = false },
                             onRunInTerminal = { viewModel.runActiveFileInTerminal(context) },
                             onFindReplace = {
-                                editorInstance?.let { ed ->
-                                    try {
-                                        if (ed.searcher.hasQuery()) {
-                                            ed.searcher.gotoNext()
-                                        } else {
-                                            ed.searcher.search("TODO", EditorSearcher.SearchOptions(true, false))
-                                        }
-                                    } catch (e: Exception) {
-                                        e.printStackTrace()
-                                    }
+                                val bufferId = uiState.activeTab?.bufferId ?: -1L
+                                if (bufferId >= 0) {
+                                    showFindBar = true
                                 }
-                            },
-                            onUndo = {
-                                if (editorInstance?.canUndo() == true) {
-                                    editorInstance?.undo()
-                                }
-                            },
-                            onRedo = {
-                                if (editorInstance?.canRedo() == true) {
-                                    editorInstance?.redo()
-                                }
-                            },
-                            wordWrapEnabled = editorSettings.wordWrap,
-                            onToggleWordWrap = {
-                                EditorSettingsStore.getInstance(context).update { it.copy(wordWrap = !it.wordWrap) }
                             },
                             onOpenTerminal = onOpenTerminal,
                             onOpenBrowser = onOpenBrowser,
+                            onOpenExtensions = { showExtensionsSheet = true },
                             onOpenEditorSettings = onOpenEditorSettings,
                             isEnabled = uiState.activeTab != null
                         )
@@ -534,45 +544,98 @@ fun EditorScreen(
                     .fillMaxSize()
                     .padding(padding)
                     .consumeWindowInsets(padding)
-                    .imePadding()
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    val activeTab = uiState.activeTab
-                    if (activeTab != null) {
-                        SoraEditorView(
-                            filePath = activeTab.filePath,
-                            content = activeTab.content,
-                            theme = currentTheme,
-                            onContentChange = { newText ->
-                                viewModel.onContentChanged(activeTab.filePath, newText, context)
-                            },
-                            onCursorChanged = { line, col ->
-                                currentLine = line
-                                currentCol = col
-                            },
-                            onEditorReady = { editor ->
-                                editorInstance = editor
-                                editor.isWordwrap = editorSettings.wordWrap
-                            },
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "Pilih file dari Explorer untuk mulai mengedit",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF8B949E)
-                            )
+                if (showFindBar) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(0xFF21262D),
+                        tonalElevation = 4.dp
+                    ) {
+                        Column(modifier = Modifier.padding(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    placeholder = { Text("Find...", color = Color(0xFF8B949E)) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = Color(0xFF00E5CC),
+                                        unfocusedBorderColor = Color(0xFF30363D),
+                                        focusedTextColor = Color(0xFFE6EDF3),
+                                        unfocusedTextColor = Color(0xFFE6EDF3),
+                                        focusedContainerColor = Color(0xFF161B22),
+                                        unfocusedContainerColor = Color(0xFF161B22)
+                                    )
+                                )
+                                Text(
+                                    text = if (searchMatches.isEmpty()) "0/0" else "${currentMatchIndex + 1}/${searchMatches.size}",
+                                    color = Color(0xFF8B949E),
+                                    fontSize = 12.sp
+                                )
+                                IconButton(onClick = { matchCase = !matchCase }) {
+                                    Icon(
+                                        Icons.Rounded.TextFields,
+                                        contentDescription = "Match Case",
+                                        tint = if (matchCase) Color(0xFF00E5CC) else Color(0xFF8B949E)
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    if (searchMatches.isNotEmpty()) {
+                                        currentMatchIndex = (currentMatchIndex + 1) % searchMatches.size
+                                    }
+                                }) {
+                                    Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Next Match", tint = Color(0xFFE6EDF3))
+                                }
+                                IconButton(onClick = { showFindBar = false }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFF8B949E))
+                                }
+                            }
                         }
                     }
                 }
+
+                val activeTab = uiState.activeTab
+                if (activeTab != null) {
+                    ZoozCodeEditor(
+                        bufferId = activeTab.bufferId,
+                        tabPath = activeTab.filePath,
+                        documentRevision = activeTab.documentRevision,
+                        settings = editorSettings,
+                        theme = currentTheme,
+                        onDocumentEdited = {
+                            viewModel.markActiveTabDirty(activeTab.filePath, context)
+                        },
+                        onSaveShortcut = {
+                            viewModel.saveActiveFile(context)
+                        },
+                        onFindShortcut = {
+                            showFindBar = true
+                        },
+                        onCursorOrTextChange = handleCursorOrTextChange,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Pilih file dari Explorer untuk mulai mengedit",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF8B949E)
+                        )
+                    }
+                }
+
 
                 // Slim Status Bar at the bottom
                 Surface(
@@ -583,7 +646,8 @@ fun EditorScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -600,7 +664,7 @@ fun EditorScreen(
                                     text = "Ln $currentLine, Col $currentCol",
                                     color = Color(0xFF8B949E),
                                     fontSize = 11.sp,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
 
@@ -629,49 +693,10 @@ fun EditorScreen(
                             Text(
                                 text = "WRAP",
                                 color = if (editorSettings.wordWrap) Color.White else Color(0xFF8B949E),
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                             )
-                        }
-                    }
-                }
-
-                // Custom Symbol Bar
-                if (editorSettings.showSymbolBar) {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF161B22))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        items(editorSettings.customSymbols) { symbol ->
-                            Surface(
-                                onClick = {
-                                    val textToInsert = if (symbol.equals("TAB", ignoreCase = true)) {
-                                        if (editorSettings.useSpacesForTab) {
-                                            " ".repeat(editorSettings.tabSize)
-                                        } else {
-                                            "\t"
-                                        }
-                                    } else {
-                                        symbol
-                                    }
-                                    editorInstance?.insertText(textToInsert, textToInsert.length)
-                                },
-                                shape = RoundedCornerShape(6.dp),
-                                color = Color(0xFF21262D)
-                            ) {
-                                Text(
-                                    text = symbol,
-                                    color = Color(0xFFE6EDF3),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
                         }
                     }
                 }
@@ -679,3 +704,4 @@ fun EditorScreen(
         }
     }
 }
+

@@ -60,12 +60,6 @@ private val openSourceLibraries = listOf(
         summary = "Swiss-army knife utilitas standar UNIX/Linux ringan dalam satu biner efisien."
     ),
     OpenSourceLib(
-        name = "Sora Editor",
-        license = "LGPL-2.1",
-        url = "https://github.com/Rosemoe/sora-editor",
-        summary = "Komponen editor kode berkinerja tinggi dengan dukungan syntax highlighting untuk Android."
-    ),
-    OpenSourceLib(
         name = "vnc-rs",
         license = "MIT / Apache-2.0",
         url = "https://github.com/HsuJv/vnc-rs",

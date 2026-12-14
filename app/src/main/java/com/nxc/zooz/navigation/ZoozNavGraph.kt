@@ -352,7 +352,9 @@ fun ZoozNavGraph(
                     navigateQuickly(ZoozRoute.Editor.route(containerId))
                 },
                 onOpenBrowser = {
-                    navigateQuickly(ZoozRoute.Browser.route())
+                    navController.navigate(ZoozRoute.Browser.route()) {
+                        launchSingleTop = true
+                    }
                 }
             )
         }
@@ -410,7 +412,9 @@ fun ZoozNavGraph(
                     navigateQuickly(ZoozRoute.Terminal.route(containerId))
                 },
                 onOpenBrowser = {
-                    navigateQuickly(ZoozRoute.Browser.route())
+                    navController.navigate(ZoozRoute.Browser.route()) {
+                        launchSingleTop = true
+                    }
                 },
                 onOpenEditorSettings = {
                     navController.navigate(ZoozRoute.EditorSettings.route) {

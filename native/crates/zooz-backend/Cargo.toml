@@ -21,3 +21,4 @@ walkdir = "2.4"
 nix = { version = "0.27", features = ["process", "signal", "mount", "sched", "fs", "term"] }
 jni = "0.21"
 vte = "0.11"
+ropey = "1.6"

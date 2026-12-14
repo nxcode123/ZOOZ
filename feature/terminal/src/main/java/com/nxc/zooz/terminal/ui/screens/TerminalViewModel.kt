@@ -365,8 +365,16 @@ class TerminalViewModel(
         _uiState.update { it.copy(ctrlActive = !it.ctrlActive) }
     }
 
+    fun resetCtrl() {
+        _uiState.update { it.copy(ctrlActive = false) }
+    }
+
     fun toggleAlt() {
         _uiState.update { it.copy(altActive = !it.altActive) }
+    }
+
+    fun resetAlt() {
+        _uiState.update { it.copy(altActive = false) }
     }
 
     fun sendEscape() {

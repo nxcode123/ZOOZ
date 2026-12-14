@@ -65,6 +65,7 @@ pub struct TerminalGrid {
     pub is_dim: bool,
     top_margin: usize,
     bottom_margin: usize,
+    pub pending_wrap: bool,
 }
 
 pub fn char_width(c: char) -> usize {
@@ -109,6 +110,7 @@ impl TerminalGrid {
             is_dim: false,
             top_margin: 0,
             bottom_margin: r.saturating_sub(1),
+            pending_wrap: false,
         }
     }
 
@@ -151,6 +153,7 @@ impl TerminalGrid {
 
         self.cursor_x = self.cursor_x.min(c.saturating_sub(1));
         self.cursor_y = self.cursor_y.min(r.saturating_sub(1));
+        self.pending_wrap = false;
         self.top_margin = 0;
         self.bottom_margin = r.saturating_sub(1);
     }
@@ -159,6 +162,16 @@ impl TerminalGrid {
         let width = char_width(ch);
         if width == 0 {
             return;
+        }
+
+        if self.pending_wrap {
+            self.cursor_x = 0;
+            self.cursor_y += 1;
+            if self.cursor_y > self.bottom_margin {
+                self.scroll_up(1);
+                self.cursor_y = self.bottom_margin;
+            }
+            self.pending_wrap = false;
         }
 
         if self.cursor_x + width > self.cols {
@@ -189,6 +202,10 @@ impl TerminalGrid {
                 screen[y][x + 1] = Cell::default();
             }
             self.cursor_x += width;
+            if self.cursor_x >= self.cols {
+                self.cursor_x = self.cols.saturating_sub(1);
+                self.pending_wrap = true;
+            }
         }
     }
 
@@ -198,21 +215,25 @@ impl TerminalGrid {
             self.scroll_up(1);
             self.cursor_y = self.bottom_margin;
         }
+        self.pending_wrap = false;
     }
 
     pub fn carriage_return(&mut self) {
         self.cursor_x = 0;
+        self.pending_wrap = false;
     }
 
     pub fn backspace(&mut self) {
         if self.cursor_x > 0 {
             self.cursor_x -= 1;
         }
+        self.pending_wrap = false;
     }
 
     pub fn tab(&mut self) {
         let next_tab = (self.cursor_x + 8) & !7;
         self.cursor_x = next_tab.min(self.cols.saturating_sub(1));
+        self.pending_wrap = false;
     }
 
     pub fn scroll_up(&mut self, count: usize) {
@@ -269,6 +290,7 @@ impl TerminalGrid {
     pub fn move_cursor(&mut self, row: usize, col: usize) {
         self.cursor_y = row.min(self.rows.saturating_sub(1));
         self.cursor_x = col.min(self.cols.saturating_sub(1));
+        self.pending_wrap = false;
     }
 
     pub fn move_cursor_relative(&mut self, d_row: i32, d_col: i32) {
@@ -276,6 +298,7 @@ impl TerminalGrid {
         let new_c = (self.cursor_x as i32 + d_col).clamp(0, self.cols.saturating_sub(1) as i32);
         self.cursor_y = new_r as usize;
         self.cursor_x = new_c as usize;
+        self.pending_wrap = false;
     }
 
     pub fn save_cursor(&mut self) {
@@ -286,6 +309,7 @@ impl TerminalGrid {
     pub fn restore_cursor(&mut self) {
         self.cursor_x = self.saved_cursor_x.min(self.cols.saturating_sub(1));
         self.cursor_y = self.saved_cursor_y.min(self.rows.saturating_sub(1));
+        self.pending_wrap = false;
     }
 
     pub fn set_scroll_margins(&mut self, top: usize, bottom: usize) {

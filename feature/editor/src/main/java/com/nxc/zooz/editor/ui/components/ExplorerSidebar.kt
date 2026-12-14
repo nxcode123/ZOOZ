@@ -1,14 +1,17 @@
 package com.nxc.zooz.editor.ui.components
 
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -25,10 +28,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nxc.zooz.core.fs.RemovableStorageVolume
 import com.nxc.zooz.core.permission.PermissionChecker
-import com.nxc.zooz.editor.domain.model.EditorFileNode
-import com.nxc.zooz.editor.domain.model.ExplorerClipboard
-import com.nxc.zooz.editor.domain.model.ExplorerClipboardMode
-import com.nxc.zooz.editor.domain.model.ExplorerRootMode
+import com.nxc.zooz.editor.model.EditorFileNode
+import com.nxc.zooz.editor.model.ExplorerClipboard
+import com.nxc.zooz.editor.model.ExplorerClipboardMode
+import com.nxc.zooz.editor.model.ExplorerRootMode
 import java.io.File
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -85,7 +88,7 @@ fun ExplorerSidebar(
         )
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Root Switcher Tabs/Chips: Linux, HP, OTG
+        // Root Switcher Tabs/Chips: Linux, Internal, OTG
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -99,7 +102,7 @@ fun ExplorerSidebar(
             FilterChip(
                 selected = rootMode == ExplorerRootMode.PHONE_STORAGE,
                 onClick = { onSwitchRoot(ExplorerRootMode.PHONE_STORAGE) },
-                label = { Text("HP", fontSize = 10.sp) },
+                label = { Text("Internal", fontSize = 10.sp) },
                 modifier = Modifier.weight(1f)
             )
             FilterChip(
@@ -109,6 +112,72 @@ fun ExplorerSidebar(
                 modifier = Modifier.weight(1f)
             )
         }
+
+        val displayPath = remember(currentDirPath, rootMode, rootfsPath, selectedOtgRoot, otgVolumes, isUsingSafOtg) {
+            when (rootMode) {
+                ExplorerRootMode.CONTAINER -> {
+                    if (currentDirPath.startsWith(rootfsPath)) {
+                        val sub = currentDirPath.removePrefix(rootfsPath)
+                        if (sub.isEmpty()) "/" else if (sub.startsWith("/")) sub else "/$sub"
+                    } else {
+                        currentDirPath.ifEmpty { "/" }
+                    }
+                }
+                ExplorerRootMode.PHONE_STORAGE -> {
+                    @Suppress("SdCardPath")
+                    val formatted = currentDirPath
+                        .replace("/storage/emulated/0", "/sdcard")
+                        .replace("/storage/emulated/legacy", "/sdcard")
+                    formatted.ifEmpty { "/sdcard" }
+                }
+                ExplorerRootMode.USB_OTG -> {
+                    if (isUsingSafOtg) {
+                        try {
+                            val uri = Uri.parse(currentDirPath)
+                            uri.lastPathSegment ?: "SAF OTG"
+                        } catch (_: Exception) {
+                            "SAF OTG"
+                        }
+                    } else if (selectedOtgRoot != null) {
+                        val rootPath = selectedOtgRoot.absolutePath
+                        val volName = selectedOtgRoot.name.ifEmpty { otgVolumes.firstOrNull()?.label ?: "OTG" }
+                        if (currentDirPath.startsWith(rootPath)) {
+                            val rel = currentDirPath.removePrefix(rootPath)
+                            if (rel.isEmpty() || rel == "/") "/$volName" else "/$volName$rel"
+                        } else {
+                            currentDirPath.ifEmpty { "/$volName" }
+                        }
+                    } else {
+                        currentDirPath.ifEmpty { "/OTG" }
+                    }
+                }
+            }
+        }
+
+        val pathScrollState = rememberScrollState()
+        LaunchedEffect(displayPath) {
+            pathScrollState.scrollTo(pathScrollState.maxValue)
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(pathScrollState)
+                .padding(horizontal = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = displayPath,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                color = Color(0xFF8B949E),
+                fontSize = 11.sp,
+                softWrap = false,
+                maxLines = 1
+            )
+        }
+        Spacer(modifier = Modifier.height(4.dp))
 
         // Extra OTG controls if USB_OTG is selected
         if (rootMode == ExplorerRootMode.USB_OTG) {

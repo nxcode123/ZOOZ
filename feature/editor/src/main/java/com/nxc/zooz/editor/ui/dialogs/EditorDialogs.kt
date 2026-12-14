@@ -6,8 +6,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.nxc.zooz.editor.domain.model.EditorFileNode
-import com.nxc.zooz.editor.domain.model.FilePropertiesInfo
+import com.nxc.zooz.editor.model.EditorFileNode
+import com.nxc.zooz.editor.model.FilePropertiesInfo
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

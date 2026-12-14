@@ -218,7 +218,7 @@ object AnsiViewportParser {
                                 }
                                 'D' -> {
                                     val nVal = (params.getOrNull(0) ?: 1).coerceAtLeast(1)
-                                    cursorX = (cursorX - nVal).coerceAtLeast(0)
+                                    cursorX = (cursorX - nVal).coerceAtMost(0)
                                 }
                                 'G' -> {
                                     val c = (params.getOrNull(0) ?: 1) - 1
@@ -302,18 +302,25 @@ object AnsiViewportParser {
         }
 
         val activeGrid = currentGrid()
-        val rowStates = activeGrid.map { rowArray ->
-            RowState(cells = rowArray.toList())
+        val maxHistory = 500
+        val historyToTake = scrollback.takeLast(maxHistory)
+        val lines = mutableListOf<RowState>()
+        for (row in historyToTake) {
+            lines.add(RowState(cells = row))
+        }
+        val scrollbackCount = lines.size
+        for (rowArray in activeGrid) {
+            lines.add(RowState(cells = rowArray.toList()))
         }
 
         return TerminalViewportState(
             cols = safeCols,
             rows = safeRows,
             cursorX = cursorX.coerceIn(0, safeCols - 1),
-            cursorY = cursorY.coerceIn(0, safeRows - 1),
+            cursorY = cursorY.coerceIn(0, safeCols - 1),
             isCursorVisible = isCursorVisible,
-            lines = rowStates,
-            scrollbackLinesCount = scrollback.size
+            lines = lines,
+            scrollbackLinesCount = scrollbackCount
         )
     }
 

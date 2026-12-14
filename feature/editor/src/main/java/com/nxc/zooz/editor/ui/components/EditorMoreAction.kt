@@ -2,9 +2,7 @@ package com.nxc.zooz.editor.ui.components
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.automirrored.rounded.WrapText
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -28,10 +26,7 @@ fun EditorMoreAction(
     onOpenTerminal: (() -> Unit)? = null,
     onOpenBrowser: (() -> Unit)? = null,
     onFindReplace: () -> Unit,
-    onUndo: () -> Unit,
-    onRedo: () -> Unit,
-    wordWrapEnabled: Boolean,
-    onToggleWordWrap: () -> Unit,
+    onOpenExtensions: (() -> Unit)? = null,
     onOpenEditorSettings: (() -> Unit)? = null,
     isEnabled: Boolean,
     modifier: Modifier = Modifier
@@ -89,40 +84,19 @@ fun EditorMoreAction(
                 onFindReplace()
             }
         )
+        if (onOpenExtensions != null) {
+            DropdownMenuItem(
+                text = { Text("Extensions", color = Color(0xFFF8F8F2)) },
+                leadingIcon = {
+                    Icon(Icons.Rounded.Extension, contentDescription = null, tint = Color(0xFF8BE9FD))
+                },
+                onClick = {
+                    onDismissRequest()
+                    onOpenExtensions()
+                }
+            )
+        }
         HorizontalDivider(color = Color(0xFF44475A))
-        DropdownMenuItem(
-            text = { Text("Undo", color = Color(0xFFF8F8F2)) },
-            leadingIcon = {
-                Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = null, tint = Color(0xFFBD93F9))
-            },
-            enabled = isEnabled,
-            onClick = {
-                onDismissRequest()
-                onUndo()
-            }
-        )
-        DropdownMenuItem(
-            text = { Text("Redo", color = Color(0xFFF8F8F2)) },
-            leadingIcon = {
-                Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = null, tint = Color(0xFFBD93F9))
-            },
-            enabled = isEnabled,
-            onClick = {
-                onDismissRequest()
-                onRedo()
-            }
-        )
-        HorizontalDivider(color = Color(0xFF44475A))
-        DropdownMenuItem(
-            text = { Text(if (wordWrapEnabled) "Disable Word Wrap" else "Enable Word Wrap", color = Color(0xFFF8F8F2)) },
-            leadingIcon = {
-                Icon(Icons.AutoMirrored.Rounded.WrapText, contentDescription = null, tint = Color(0xFFFF79C6))
-            },
-            onClick = {
-                onDismissRequest()
-                onToggleWordWrap()
-            }
-        )
         DropdownMenuItem(
             text = { Text("Pengaturan Editor", color = Color(0xFFF8F8F2)) },
             leadingIcon = {

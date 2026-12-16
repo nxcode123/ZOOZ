@@ -32,7 +32,9 @@ class EditorViewModel(
     private val containerId: String,
     private val initialFilePath: String?,
     private val rootfsRepository: RootfsRepository,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    private val configRepository: com.nxc.zooz.container.repository.ConfigRepository? = null,
+    private val prootCommandBuilder: com.nxc.zooz.core.proot.ProotCommandBuilder? = null
 ) : ViewModel() {
 
     val documentManager = EditorDocumentManager()
@@ -53,10 +55,10 @@ class EditorViewModel(
     }
 
     fun executeExtensionCommand(commandId: String, context: Context) {
-        documentManager.pluginManager.ensureContext(context)
-        val success = documentManager.pluginManager.executeCommand(commandId)
-        if (success) {
-            viewModelScope.launch {
+        viewModelScope.launch(dispatchers.io) {
+            documentManager.pluginManager.ensureContext(context)
+            val success = documentManager.pluginManager.executeCommandAsync(commandId)
+            if (success) {
                 _effects.send(EditorUiEffect.ShowSnackbar("Command executed successfully"))
             }
         }
@@ -71,6 +73,10 @@ class EditorViewModel(
     private var autoSaveJob: Job? = null
 
     init {
+        documentManager.pluginManager.activeContainerIdProvider = { containerId }
+        documentManager.pluginManager.rootfsRepositoryProvider = { rootfsRepository }
+        documentManager.pluginManager.configRepositoryProvider = { configRepository }
+        documentManager.pluginManager.prootCommandBuilderProvider = { prootCommandBuilder }
         loadContainerInfo()
     }
 
@@ -1128,7 +1134,9 @@ class EditorViewModel(
             containerId: String,
             initialFilePath: String?,
             rootfsRepository: RootfsRepository,
-            dispatchers: DispatcherProvider
+            dispatchers: DispatcherProvider,
+            configRepository: com.nxc.zooz.container.repository.ConfigRepository? = null,
+            prootCommandBuilder: com.nxc.zooz.core.proot.ProotCommandBuilder? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -1136,7 +1144,9 @@ class EditorViewModel(
                     containerId = containerId,
                     initialFilePath = initialFilePath,
                     rootfsRepository = rootfsRepository,
-                    dispatchers = dispatchers
+                    dispatchers = dispatchers,
+                    configRepository = configRepository,
+                    prootCommandBuilder = prootCommandBuilder
                 ) as T
             }
         }

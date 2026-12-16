@@ -1,3 +1,5 @@
+import java.io.File
+
 plugins {
     alias(libs.plugins.android.library)
 }
@@ -24,7 +26,6 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":core:common"))
     implementation("androidx.annotation:annotation:1.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }
@@ -41,51 +42,46 @@ tasks.register("buildRustBackend") {
     outputs.upToDateWhen { false }
 
     doLast {
-        println("Executing Rust backend build check at: ${crateDir.asFile.absolutePath}")
-
-        val cargoCmd = System.getenv("CARGO") ?: "cargo"
-        try {
-            val process = ProcessBuilder(cargoCmd, "ndk", "-t", "arm64-v8a", "-t", "armeabi-v7a", "-o", "../../../core/nativebridge/src/main/jniLibs", "build", "--release")
-                .directory(crateDir.asFile)
-                .redirectErrorStream(true)
-                .start()
-
-            val output = process.inputStream.bufferedReader().readText()
-            val exitCode = process.waitFor()
-            if (output.isNotBlank()) {
-                println(output)
-            }
-            if (exitCode == 0) {
-                println("cargo ndk executed successfully.")
-            } else {
-                println("cargo ndk exited with code $exitCode. Falling back to target directory copy.")
-            }
-        } catch (e: Exception) {
-            println("cargo ndk execution skipped or unavailable (${e.message}). Copying compiled binaries from target directory.")
-        }
-
-        val targetArm64So = workspaceTargetDir.file("aarch64-linux-android/release/libzooz_backend.so").asFile
-            .takeIf { it.exists() } ?: crateDir.file("target/aarch64-linux-android/release/libzooz_backend.so").asFile
-        val targetArmv7So = workspaceTargetDir.file("armv7-linux-androideabi/release/libzooz_backend.so").asFile
-            .takeIf { it.exists() } ?: crateDir.file("target/armv7-linux-androideabi/release/libzooz_backend.so").asFile
-
-        val jniArm64So = jniArm64Dir.file("libzooz_backend.so").asFile
-        val jniArmv7So = jniArmv7Dir.file("libzooz_backend.so").asFile
+        println("Locating prebuilt Rust backend binaries...")
+        val arm64Jni = jniArm64Dir.file("libzooz_backend.so").asFile
+        val armv7Jni = jniArmv7Dir.file("libzooz_backend.so").asFile
 
         jniArm64Dir.asFile.mkdirs()
         jniArmv7Dir.asFile.mkdirs()
 
-        if (targetArm64So.exists()) {
-            targetArm64So.copyTo(jniArm64So, overwrite = true)
-            println("Copied arm64-v8a libzooz_backend.so to jniLibs")
-        }
-        if (targetArmv7So.exists()) {
-            targetArmv7So.copyTo(jniArmv7So, overwrite = true)
-            println("Copied armeabi-v7a libzooz_backend.so to jniLibs")
+        if (arm64Jni.exists() && armv7Jni.exists()) {
+            println("jniLibs already contains libzooz_backend.so binaries.")
+            return@doLast
         }
 
-        check(jniArm64So.exists() || jniArmv7So.exists()) {
-            "libzooz_backend.so tidak ditemukan di jniLibs! Kompilasi Rust backend dengan cargo-ndk atau sertakan file .so di src/main/jniLibs."
+        fun findSo(targetDir: File, arch: String): File? {
+            if (!targetDir.exists()) return null
+            val direct = File(targetDir, "$arch/release/libzooz_backend.so")
+            if (direct.exists()) return direct
+            val buildDir = File(targetDir, "$arch/release/build")
+            if (buildDir.exists()) {
+                val found = buildDir.walkTopDown().find { it.name == "libzooz_backend.so" }
+                if (found != null) return found
+            }
+            return null
+        }
+
+        val arm64So = findSo(workspaceTargetDir.asFile, "aarch64-linux-android")
+            ?: findSo(crateDir.dir("target").asFile, "aarch64-linux-android")
+        val armv7So = findSo(workspaceTargetDir.asFile, "armv7-linux-androideabi")
+            ?: findSo(crateDir.dir("target").asFile, "armv7-linux-androideabi")
+
+        if (arm64So != null && arm64So.exists()) {
+            arm64So.copyTo(arm64Jni, overwrite = true)
+            println("Copied arm64-v8a libzooz_backend.so from ${arm64So.absolutePath}")
+        }
+        if (armv7So != null && armv7So.exists()) {
+            armv7So.copyTo(armv7Jni, overwrite = true)
+            println("Copied armeabi-v7a libzooz_backend.so from ${armv7So.absolutePath}")
+        }
+
+        check(arm64Jni.exists() || armv7Jni.exists()) {
+            "libzooz_backend.so tidak ditemukan! Harap sediakan file .so di native/target atau src/main/jniLibs."
         }
     }
 }

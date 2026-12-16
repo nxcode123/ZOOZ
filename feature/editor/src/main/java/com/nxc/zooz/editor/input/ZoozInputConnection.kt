@@ -2,6 +2,7 @@ package com.nxc.zooz.editor.input
 
 import android.view.KeyEvent
 import android.view.inputmethod.BaseInputConnection
+import com.nxc.zooz.editor.plugin.manager.EditorPluginManager
 import com.nxc.zooz.editor.renderer.ZoozEditorCanvasView
 
 class ZoozInputConnection(
@@ -11,6 +12,9 @@ class ZoozInputConnection(
 
     private var cursorUtf16: Int = 0
 
+    val pluginManager: EditorPluginManager?
+        get() = targetView.pluginManager
+
     fun setCursor(offset: Int) {
         cursorUtf16 = offset
     }
@@ -18,6 +22,11 @@ class ZoozInputConnection(
     override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
         if (text.isNullOrEmpty()) return false
         val str = text.toString()
+        if (str.length == 1) {
+            val handled = targetView.handleTypedChar(str[0])
+            if (handled) return true
+        }
+
         val hasSel = targetView.hasSelection
         val start = if (hasSel) targetView.selMinUtf16 else cursorUtf16
         val end = if (hasSel) targetView.selMaxUtf16 else cursorUtf16
@@ -54,6 +63,8 @@ class ZoozInputConnection(
                     return true
                 }
                 KeyEvent.KEYCODE_ENTER -> {
+                    val handled = targetView.handleEnterKey()
+                    if (handled) return true
                     val hasSel = targetView.hasSelection
                     val start = if (hasSel) targetView.selMinUtf16 else cursorUtf16
                     val end = if (hasSel) targetView.selMaxUtf16 else cursorUtf16

@@ -95,6 +95,7 @@ pub fn dispatch_closed(session_id: &str, exit_code: i32) {
 }
 
 pub fn dispatch_diagnostic_log(level: &str, tag: &str, message: &str) {
+    println!("[{}] {}: {}", level, tag, message);
     let vm = match JVM.get() {
         Some(vm) => vm,
         None => return,

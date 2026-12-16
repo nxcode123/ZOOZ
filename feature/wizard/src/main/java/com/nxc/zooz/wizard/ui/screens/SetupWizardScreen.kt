@@ -34,6 +34,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
+import android.os.Build
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nxc.zooz.feature.wizard.R
 import com.nxc.zooz.core.components.StepperHeader
@@ -86,12 +88,18 @@ fun SetupWizardScreen(
         )
     }
 
+    val context = LocalContext.current
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { viewModel.runAudit() }
 
     val storagePermissionsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
+    ) { viewModel.runAudit() }
+
+    val manageStorageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
     ) { viewModel.runAudit() }
 
     val archivePickerLauncher = rememberLauncherForActivityResult(
@@ -104,10 +112,15 @@ fun SetupWizardScreen(
                 is WizardUiEffect.ShowSnackbar -> snackbarHostState.showSnackbar(effect.message)
                 is WizardUiEffect.RequestNotificationPermission ->
                     notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                is WizardUiEffect.RequestStoragePermissions ->
-                    storagePermissionsLauncher.launch(
-                        PermissionChecker.requiredMediaOrStoragePermissions().toTypedArray()
-                    )
+                is WizardUiEffect.RequestStoragePermissions -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        manageStorageLauncher.launch(PermissionChecker.createAllFilesAccessIntent(context))
+                    } else {
+                        storagePermissionsLauncher.launch(
+                            PermissionChecker.requiredMediaOrStoragePermissions().toTypedArray()
+                        )
+                    }
+                }
                 is WizardUiEffect.LaunchArchivePicker ->
                     archivePickerLauncher.launch(
                         arrayOf(

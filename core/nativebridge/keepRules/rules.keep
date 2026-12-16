@@ -3,3 +3,8 @@
 -keepclassmembers class com.nxc.zooz.data.nativebridge.** { *; }
 -keep class com.nxc.zooz.data.nativebridge.NativeVncBridge { *; }
 -keep class com.nxc.zooz.data.nativebridge.NativeEditorBridge { *; }
+
+-keep class com.nxc.zooz.data.nativebridge.NativePtyBridge$* {
+    <init>(...);
+    *;
+}

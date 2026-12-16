@@ -1,30 +1,24 @@
 package com.nxc.zooz.core.update
 
 import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
-import android.provider.Settings
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-const val GITHUB_REPO_URL = "https://github.com/nxcode123/ZOOZ"
+const val GITHUB_REPO_URL = "https://github.com/nxcode123/ZOOZProject"
 
 data class AppUpdateInfo(
     val remoteVersion: String,
     val changelog: String,
     val htmlUrl: String,
-    val downloadUrl: String,
-    val fileName: String,
-    val fileSize: Long
+    val downloadUrl: String = "",
+    val fileName: String = "",
+    val fileSize: Long = 0L
 )
 
 sealed interface AppUpdateResult {
@@ -61,22 +55,26 @@ object AppUpdateManager {
                 context.packageManager.getPackageInfo(context.packageName, 0)
             }
             packageInfo.versionName ?: "0.0.0"
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             "0.0.0"
         }
     }
 
-    fun isNewerVersion(currentVersion: String, remoteVersion: String): Boolean {
-        val currentClean = currentVersion.trimStart('v', 'V').substringBefore('-')
-        val remoteClean = remoteVersion.trimStart('v', 'V').substringBefore('-')
+    fun isNewerVersion(remoteVersion: String, currentVersion: String): Boolean {
+        val remoteClean = remoteVersion.trim().trimStart('v', 'V')
+        val currentClean = currentVersion.trim().trimStart('v', 'V')
 
-        val currentParts = currentClean.split('.').mapNotNull { it.toIntOrNull() }
-        val remoteParts = remoteClean.split('.').mapNotNull { it.toIntOrNull() }
+        val remoteParts = remoteClean.split('.').map { part ->
+            Regex("\\d+").find(part)?.value?.toIntOrNull() ?: 0
+        }
+        val currentParts = currentClean.split('.').map { part ->
+            Regex("\\d+").find(part)?.value?.toIntOrNull() ?: 0
+        }
 
-        val maxLen = maxOf(currentParts.size, remoteParts.size)
+        val maxLen = maxOf(remoteParts.size, currentParts.size)
         for (i in 0 until maxLen) {
-            val c = currentParts.getOrElse(i) { 0 }
             val r = remoteParts.getOrElse(i) { 0 }
+            val c = currentParts.getOrElse(i) { 0 }
             if (r > c) return true
             if (r < c) return false
         }
@@ -140,25 +138,28 @@ object AppUpdateManager {
         try {
             val url = URL(apiUrl)
             val connection = url.openConnection() as HttpURLConnection
-            connection.requestMethod = "GET"
-            connection.setRequestProperty("Accept", "application/vnd.github+json")
-            connection.setRequestProperty("User-Agent", "ZOOZ-App")
-            connection.connectTimeout = 10000
-            connection.readTimeout = 10000
+            val responseText = try {
+                connection.requestMethod = "GET"
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                connection.setRequestProperty("User-Agent", "ZOOZ-App")
+                connection.connectTimeout = 10000
+                connection.readTimeout = 10000
 
-            val responseCode = connection.responseCode
-            if (responseCode != HttpURLConnection.HTTP_OK) {
-                return@withContext AppUpdateResult.Error(IOException("HTTP error code $responseCode"))
+                val responseCode = connection.responseCode
+                if (responseCode != HttpURLConnection.HTTP_OK) {
+                    return@withContext AppUpdateResult.Error(IOException("HTTP error code $responseCode"))
+                }
+
+                connection.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                connection.disconnect()
             }
-
-            val responseText = connection.inputStream.bufferedReader().use { it.readText() }
-            connection.disconnect()
 
             val json = JSONObject(responseText)
             val rawTagName = json.optString("tag_name", "")
             val remoteVersion = rawTagName.trimStart('v', 'V')
             val body = json.optString("body", "")
-            val htmlUrl = json.optString("html_url", "")
+            val htmlUrl = json.optString("html_url", GITHUB_REPO_URL)
 
             val assetsArray = json.optJSONArray("assets")
             var downloadUrl = ""
@@ -178,24 +179,13 @@ object AppUpdateManager {
                 }
             }
 
-            if (downloadUrl.isBlank()) {
-                return@withContext AppUpdateResult.Error(IllegalStateException("No APK asset found in release."))
-            }
-
             val currentVersion = getCurrentVersion(context)
 
-            if (!isManualCheck) {
-                val skipped = getSkippedVersion(context)
-                if (skipped != null && skipped.equals(remoteVersion, ignoreCase = true)) {
-                    return@withContext AppUpdateResult.NoUpdateAvailable(currentVersion)
-                }
-            }
-
-            if (isNewerVersion(currentVersion, remoteVersion)) {
+            if (isNewerVersion(remoteVersion = remoteVersion, currentVersion = currentVersion)) {
                 val updateInfo = AppUpdateInfo(
                     remoteVersion = remoteVersion,
                     changelog = body.ifBlank { "Tidak ada catatan perubahan." },
-                    htmlUrl = htmlUrl,
+                    htmlUrl = htmlUrl.ifBlank { GITHUB_REPO_URL },
                     downloadUrl = downloadUrl,
                     fileName = fileName,
                     fileSize = fileSize
@@ -211,82 +201,5 @@ object AppUpdateManager {
             AppUpdateResult.Error(e)
         }
     }
-
-    suspend fun downloadApk(
-        context: Context,
-        url: String,
-        onProgress: (Int) -> Unit
-    ): File = withContext(Dispatchers.IO) {
-        val updatesDir = File(context.cacheDir, "updates")
-        if (!updatesDir.exists()) {
-            updatesDir.mkdirs()
-        }
-        val apkFile = File(updatesDir, "zooz-update.apk")
-        if (apkFile.exists()) {
-            apkFile.delete()
-        }
-
-        val downloadUrl = URL(url)
-        val connection = downloadUrl.openConnection() as HttpURLConnection
-        connection.connectTimeout = 15000
-        connection.readTimeout = 15000
-        connection.setRequestProperty("User-Agent", "ZOOZ-App")
-        connection.connect()
-
-        val contentLength = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            connection.contentLengthLong
-        } else {
-            connection.contentLength.toLong()
-        }
-
-        connection.inputStream.use { input ->
-            FileOutputStream(apkFile).use { output ->
-                val buffer = ByteArray(8192)
-                var bytesRead: Int
-                var totalRead = 0L
-                var lastProgress = -1
-
-                while (input.read(buffer).also { bytesRead = it } != -1) {
-                    output.write(buffer, 0, bytesRead)
-                    totalRead += bytesRead
-                    if (contentLength > 0) {
-                        val progress = ((totalRead * 100) / contentLength).toInt().coerceIn(0, 100)
-                        if (progress != lastProgress) {
-                            lastProgress = progress
-                            onProgress(progress)
-                        }
-                    }
-                }
-                output.flush()
-            }
-        }
-        connection.disconnect()
-        onProgress(100)
-        apkFile
-    }
-
-    fun installApk(context: Context, apkFile: File) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
-            val settingsIntent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(settingsIntent)
-            return
-        }
-
-        val apkUri: Uri = FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            apkFile
-        )
-
-        val installIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(apkUri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(installIntent)
-    }
 }
+

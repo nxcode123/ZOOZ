@@ -69,6 +69,95 @@ class ZoozEditorCanvasView(
     var onDocumentEdited: (() -> Unit)? = null
     var onSaveShortcut: (() -> Unit)? = null
     var onFindShortcut: (() -> Unit)? = null
+    var pluginManager: com.nxc.zooz.editor.plugin.manager.EditorPluginManager? = null
+
+    fun handleTypedChar(char: Char): Boolean {
+        val pm = pluginManager ?: return false
+        if (!pm.isEnabled("zooz.autopair")) return false
+
+        val pairs = mapOf(
+            '(' to ')',
+            '[' to ']',
+            '{' to '}',
+            '"' to '"',
+            '\'' to '\''
+        )
+        val closingChars = setOf(')', ']', '}', '"', '\'')
+
+        val offset = getBufferOffset(cursorLine, cursorCol)
+        val hasSel = hasSelection
+        val start = if (hasSel) selMinUtf16 else offset
+        val end = if (hasSel) selMaxUtf16 else offset
+
+        if (!hasSel && char in closingChars) {
+            val nextCharStr = getTextRange(start, start + 1)
+            if (nextCharStr.isNotEmpty() && nextCharStr[0] == char) {
+                clearSelectionAndSetCursor(start + 1)
+                pm.dispatchEvent(com.nxc.zooz.editor.plugin.hooks.EditorHookEvent.Typing(bufferId, char, start))
+                return true
+            }
+        }
+
+        val closeChar = pairs[char]
+        if (closeChar != null) {
+            val pairStr = "$char$closeChar"
+            val success = applyTextEdit(start, end, pairStr)
+            if (success) {
+                clearSelectionAndSetCursor(start + 1)
+                pm.dispatchEvent(com.nxc.zooz.editor.plugin.hooks.EditorHookEvent.Typing(bufferId, char, start))
+                return true
+            }
+        }
+
+        return false
+    }
+
+    fun handleEnterKey(): Boolean {
+        val pm = pluginManager ?: return false
+        if (!pm.isEnabled("zooz.autopair")) return false
+
+        val hasSel = hasSelection
+        val start = if (hasSel) selMinUtf16 else getBufferOffset(cursorLine, cursorCol)
+        val end = if (hasSel) selMaxUtf16 else start
+
+        val currentLineText = lineCache[cursorLine] ?: try {
+            RustEditorBridge.getLines(bufferId, cursorLine, 1).firstOrNull() ?: ""
+        } catch (_: Throwable) { "" }
+
+        val indent = currentLineText.takeWhile { it == ' ' || it == '\t' }
+
+        val charBeforeCursor = if (cursorCol > 0 && cursorCol <= currentLineText.length) {
+            currentLineText[cursorCol - 1]
+        } else {
+            null
+        }
+
+        val extraIndent = if (charBeforeCursor in listOf('{', '(', '[')) {
+            if (indent.startsWith("\t")) {
+                "\t"
+            } else {
+                " ".repeat(settings.tabSize.coerceAtLeast(1))
+            }
+        } else {
+            ""
+        }
+
+        val textToInsert = "\n" + indent + extraIndent
+        val success = applyTextEdit(start, end, textToInsert)
+        if (success) {
+            val newCursor = start + textToInsert.length
+            clearSelectionAndSetCursor(newCursor)
+            rebuildVisualLines()
+            if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                invalidate()
+            } else {
+                postInvalidate()
+            }
+            pm.dispatchEvent(com.nxc.zooz.editor.plugin.hooks.EditorHookEvent.EnterPressed(bufferId, cursorLine))
+            return true
+        }
+        return false
+    }
 
     private var currentActionMode: android.view.ActionMode? = null
 
@@ -987,6 +1076,8 @@ class ZoozEditorCanvasView(
                 return true
             }
             KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                val handled = handleEnterKey()
+                if (handled) return true
                 val hasSel = hasSelection
                 val start = if (hasSel) selMinUtf16 else getBufferOffset(cursorLine, cursorCol)
                 val end = if (hasSel) selMaxUtf16 else start
@@ -1004,7 +1095,11 @@ class ZoozEditorCanvasView(
 
         val unicode = event.unicodeChar
         if (unicode > 0 && unicode != '\n'.code && unicode != '\r'.code && unicode != '\t'.code) {
-            val charStr = unicode.toChar().toString()
+            val char = unicode.toChar()
+            val handled = handleTypedChar(char)
+            if (handled) return true
+
+            val charStr = char.toString()
             val hasSel = hasSelection
             val start = if (hasSel) selMinUtf16 else getBufferOffset(cursorLine, cursorCol)
             val end = if (hasSel) selMaxUtf16 else start

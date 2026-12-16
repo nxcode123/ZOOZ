@@ -26,17 +26,21 @@ class AutoPairExtension : EditorPlugin {
             is EditorHookEvent.Typing -> {
                 val closeChar = pairs[event.char]
                 if (closeChar != null) {
-                    context.replaceRange(event.offset, event.offset, event.char.toString() + closeChar.toString())
+                    val text = context.getText()
+                    val offset = event.offset.coerceIn(0, text.length)
+                    if (offset == text.length || text.getOrNull(offset) != closeChar) {
+                        context.replaceRange(offset, offset, closeChar.toString())
+                    }
                 }
             }
             is EditorHookEvent.EnterPressed -> {
                 val text = context.getText()
                 val lines = text.split("\n")
-                if (event.line in lines.indices && event.line > 0) {
-                    val prevLine = lines[event.line - 1]
-                    val indent = prevLine.takeWhile { it.isWhitespace() }
+                if (event.line in lines.indices) {
+                    val currentLine = lines[event.line]
+                    val indent = currentLine.takeWhile { it.isWhitespace() }
                     if (indent.isNotEmpty()) {
-                        // Smart indent preservation logic
+                        context.showStatusMessage("Indent preserved: ${indent.length} chars")
                     }
                 }
             }

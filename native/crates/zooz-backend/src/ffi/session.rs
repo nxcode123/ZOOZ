@@ -1,7 +1,7 @@
 use super::jni::{dispatch_closed, dispatch_viewport_updated, CALLBACK_OBJ, JVM};
 use crate::session::runner::{close_session, resize_session, start_session, write_input};
 use jni::objects::{JClass, JObject, JString};
-use jni::sys::{jbyteArray, jint};
+use jni::sys::{jbyteArray, jint, jstring};
 use jni::JNIEnv;
 use std::collections::HashMap;
 
@@ -230,3 +230,85 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_ZoozNativeBridge_clos
 
     res
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_ZoozNativeBridge_buildProotLaunchConfig(
+    mut env: JNIEnv,
+    _class: JClass,
+    config_json: JString,
+) -> jstring {
+    let json_str: String = match env.get_string(&config_json) {
+        Ok(s) => s.into(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            return std::ptr::null_mut();
+        }
+    };
+
+    let cfg: crate::rootfs::proot::ProotLaunchConfig = match serde_json::from_str(&json_str) {
+        Ok(c) => c,
+        Err(e) => {
+            let msg = format!("Failed to parse ProotLaunchConfig JSON: {e}");
+            super::jni::dispatch_diagnostic_log("ERROR", "Proot", &msg);
+            let _ = env.exception_clear();
+            return std::ptr::null_mut();
+        }
+    };
+
+    let launch_res = cfg.build_launch();
+    let res_json = match serde_json::to_string(&launch_res) {
+        Ok(j) => j,
+        Err(_) => {
+            let _ = env.exception_clear();
+            return std::ptr::null_mut();
+        }
+    };
+
+    match env.new_string(res_json) {
+        Ok(jstr) => jstr.into_raw(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            std::ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_ZoozNativeBridge_parseAnsiToViewport(
+    mut env: JNIEnv,
+    _class: JClass,
+    raw_text: JString,
+    cols: jint,
+    rows: jint,
+) -> jstring {
+    let text: String = match env.get_string(&raw_text) {
+        Ok(s) => s.into(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            return std::ptr::null_mut();
+        }
+    };
+
+    let viewport_state = crate::terminal::grid::parse_ansi_to_viewport(
+        &text,
+        cols.max(1) as usize,
+        rows.max(1) as usize,
+    );
+
+    let res_json = match serde_json::to_string(&viewport_state) {
+        Ok(j) => j,
+        Err(_) => {
+            let _ = env.exception_clear();
+            return std::ptr::null_mut();
+        }
+    };
+
+    match env.new_string(res_json) {
+        Ok(jstr) => jstr.into_raw(),
+        Err(_) => {
+            let _ = env.exception_clear();
+            std::ptr::null_mut()
+        }
+    }
+}
+

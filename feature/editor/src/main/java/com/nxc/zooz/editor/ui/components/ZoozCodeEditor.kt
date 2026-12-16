@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.nxc.zooz.editor.model.EditorSettings
+import com.nxc.zooz.editor.plugin.manager.EditorPluginManager
 import com.nxc.zooz.editor.renderer.ZoozEditorCanvasView
 import com.nxc.zooz.editor.theme.EditorTheme
 
@@ -19,6 +20,7 @@ fun ZoozCodeEditor(
     modifier: Modifier = Modifier,
     tabPath: String = "",
     documentRevision: Long = 0L,
+    pluginManager: EditorPluginManager? = null,
     onDocumentEdited: (() -> Unit)? = null,
     onSaveShortcut: (() -> Unit)? = null,
     onFindShortcut: (() -> Unit)? = null,
@@ -27,6 +29,7 @@ fun ZoozCodeEditor(
     val context = LocalContext.current
     val view = remember(bufferId) {
         ZoozEditorCanvasView(context, bufferId, settings, theme).apply {
+            this.pluginManager = pluginManager
             bindDocument(bufferId, tabPath, documentRevision)
             this.onCursorOrTextChange = onCursorOrTextChange
             this.onDocumentEdited = onDocumentEdited
@@ -35,7 +38,8 @@ fun ZoozCodeEditor(
         }
     }
 
-    LaunchedEffect(bufferId, documentRevision) {
+    LaunchedEffect(bufferId, documentRevision, pluginManager) {
+        view.pluginManager = pluginManager
         view.bindDocument(bufferId, tabPath, documentRevision)
         view.onCursorOrTextChange = onCursorOrTextChange
         view.onDocumentEdited = onDocumentEdited
@@ -47,6 +51,7 @@ fun ZoozCodeEditor(
         AndroidView(
             factory = { view },
             update = { canvasView ->
+                canvasView.pluginManager = pluginManager
                 canvasView.wordWrap = settings.wordWrap
                 canvasView.onCursorOrTextChange = onCursorOrTextChange
                 canvasView.onDocumentEdited = onDocumentEdited

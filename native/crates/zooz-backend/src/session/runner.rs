@@ -1,3 +1,4 @@
+use crate::rootfs::proot::ProotLaunchConfig;
 use crate::sys::pty::{allocate_pty, resize_pty};
 use crate::terminal::{AnsiHandler, TerminalGrid};
 use libc::{dup2, ioctl, setsid, SIGKILL, SIGTERM, TIOCSCTTY};
@@ -24,6 +25,47 @@ static SESSIONS: OnceLock<Mutex<HashMap<String, Arc<TerminalSession>>>> = OnceLo
 
 fn get_sessions() -> &'static Mutex<HashMap<String, Arc<TerminalSession>>> {
     SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Spawns a new PRoot session using ProotLaunchConfig.
+pub fn start_proot_session<F>(
+    session_id: String,
+    proot_config: ProotLaunchConfig,
+    cols: u16,
+    rows: u16,
+    on_viewport: F,
+    on_closed: impl Fn(String, i32) + Send + Sync + 'static + Clone,
+) -> Result<i32, String>
+where
+    F: Fn(String, String) + Send + Sync + 'static + Clone,
+{
+    let launch_res = proot_config.build_launch();
+    let executable = launch_res
+        .command
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "libproot.so".to_string());
+
+    let mut env_map = HashMap::new();
+    for env_str in launch_res.environment {
+        if let Some((k, v)) = env_str.split_once('=') {
+            env_map.insert(k.to_string(), v.to_string());
+        }
+    }
+
+    let working_dir = proot_config.rootfs_dir.clone();
+
+    start_session(
+        session_id,
+        executable,
+        launch_res.command,
+        env_map,
+        working_dir,
+        cols,
+        rows,
+        on_viewport,
+        on_closed,
+    )
 }
 
 /// Spawns a new PRoot / shell session attached to a PTY.

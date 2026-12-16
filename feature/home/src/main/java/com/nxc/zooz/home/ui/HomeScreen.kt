@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -13,12 +14,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Terminal
@@ -29,15 +31,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nxc.zooz.core.update.AppUpdateInfo
 import com.nxc.zooz.core.update.AppUpdateManager
-import com.nxc.zooz.core.update.AppUpdateResult
+import com.nxc.zooz.core.update.GITHUB_REPO_URL
 import com.nxc.zooz.home.ui.components.AppUpdateDialog
 import kotlinx.coroutines.launch
 
@@ -47,13 +48,15 @@ fun HomeRoute(
     onAddContainer: () -> Unit,
     onOpenAbout: () -> Unit = {},
     onOpenTerminal: (containerId: String) -> Unit,
-    onOpenEditor: (containerId: String) -> Unit = {},
+    onOpenEditor: () -> Unit = {},
+    onOpenContainerEditor: (containerId: String) -> Unit = {},
     onNavigateToDesktop: (containerId: String) -> Unit = {},
     onStopSession: (containerId: String) -> Unit,
     onOpenSettings: (containerId: String) -> Unit,
     onOpenLauncher: (containerId: String, containerName: String, rootfsPath: String) -> Unit,
     onDeleteContainer: (containerId: String) -> Unit = { viewModel.deleteContainer(it) },
-    onCleanCache: (String, (String) -> Unit) -> Unit = { id, cb -> viewModel.cleanCache(id, cb) }
+    onCleanCache: (String, (String) -> Unit) -> Unit = { id, cb -> viewModel.cleanCache(id, cb) },
+    onOpenBrowser: () -> Unit = {}
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -63,12 +66,16 @@ fun HomeRoute(
         onOpenAbout = onOpenAbout,
         onOpenTerminal = onOpenTerminal,
         onOpenEditor = onOpenEditor,
+        onOpenContainerEditor = onOpenContainerEditor,
         onNavigateToDesktop = onNavigateToDesktop,
         onStopSession = onStopSession,
         onOpenSettings = onOpenSettings,
         onOpenLauncher = onOpenLauncher,
         onDeleteContainer = onDeleteContainer,
-        onCleanCache = onCleanCache
+        onCleanCache = onCleanCache,
+        onShowUpdateDialog = { viewModel.showUpdateDialog() },
+        onDismissUpdateDialog = { skip -> viewModel.dismissUpdateDialog(skip) },
+        onOpenBrowser = onOpenBrowser
     )
 }
 
@@ -79,70 +86,46 @@ fun HomeScreen(
     onAddContainer: () -> Unit,
     onOpenAbout: () -> Unit = {},
     onOpenTerminal: (containerId: String) -> Unit,
-    onOpenEditor: (containerId: String) -> Unit = {},
+    onOpenEditor: () -> Unit = {},
+    onOpenContainerEditor: (containerId: String) -> Unit = {},
     onNavigateToDesktop: (containerId: String) -> Unit = {},
     onStopSession: (containerId: String) -> Unit,
     onOpenSettings: (containerId: String) -> Unit,
     onOpenLauncher: (containerId: String, containerName: String, rootfsPath: String) -> Unit,
     onDeleteContainer: (containerId: String) -> Unit,
     onCleanCache: (String, (String) -> Unit) -> Unit,
+    onShowUpdateDialog: () -> Unit = {},
+    onDismissUpdateDialog: (skipThisVersion: Boolean) -> Unit = {},
+    onOpenBrowser: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
 
     var containerToDelete by remember { mutableStateOf<ProotContainerUi?>(null) }
     var containerToCleanCache by remember { mutableStateOf<ProotContainerUi?>(null) }
 
-    var hasCheckedAutoUpdate by rememberSaveable { mutableStateOf(false) }
-    var updateInfoForDialog by remember { mutableStateOf<AppUpdateInfo?>(null) }
-    var currentVersionForDialog by remember { mutableStateOf("") }
-    var isDownloadingUpdate by remember { mutableStateOf(false) }
-    var downloadUpdateProgress by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        if (!hasCheckedAutoUpdate) {
-            hasCheckedAutoUpdate = true
-            val result = AppUpdateManager.checkUpdate(context, isManualCheck = false)
-            if (result is AppUpdateResult.UpdateAvailable) {
-                updateInfoForDialog = result.updateInfo
-                currentVersionForDialog = result.currentVersion
-            }
+    if (uiState.showUpdateDialog && uiState.availableUpdate != null) {
+        val updateInfo = uiState.availableUpdate
+        val currentVersion = if (uiState.currentVersion.isNotBlank()) {
+            uiState.currentVersion
+        } else {
+            AppUpdateManager.getCurrentVersion(context)
         }
-    }
-
-    updateInfoForDialog?.let { updateInfo ->
         AppUpdateDialog(
             updateInfo = updateInfo,
-            currentVersion = currentVersionForDialog,
-            isDownloading = isDownloadingUpdate,
-            downloadProgress = downloadUpdateProgress,
+            currentVersion = currentVersion,
             onConfirmUpdate = {
-                isDownloadingUpdate = true
-                scope.launch {
-                    try {
-                        val apkFile = AppUpdateManager.downloadApk(
-                            context = context,
-                            url = updateInfo.downloadUrl,
-                            onProgress = { progress ->
-                                downloadUpdateProgress = progress
-                            }
-                        )
-                        isDownloadingUpdate = false
-                        updateInfoForDialog = null
-                        AppUpdateManager.installApk(context, apkFile)
-                    } catch (e: Exception) {
-                        isDownloadingUpdate = false
-                        snackbarHostState.showSnackbar("Gagal mengunduh pembaruan: ${e.localizedMessage}")
-                    }
-                }
+                val targetUrl = updateInfo.htmlUrl.ifBlank { GITHUB_REPO_URL }
+                try {
+                    uriHandler.openUri(targetUrl)
+                } catch (_: Exception) {}
+                onDismissUpdateDialog(false)
             },
             onDismissUpdate = { skip ->
-                if (skip) {
-                    AppUpdateManager.saveSkippedVersion(context, updateInfo.remoteVersion)
-                }
-                updateInfoForDialog = null
+                onDismissUpdateDialog(skip)
             }
         )
     }
@@ -220,54 +203,131 @@ fun HomeScreen(
                     }
                     Column {
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "ZOOZ",
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.sp
+                                color = Color.White,
+                                letterSpacing = 1.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "|",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                            )
-                            Text(
-                                text = "Versi $versionName",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = " | v$versionName",
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         Text(
                             text = "Linux Environment",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = onOpenAbout
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = "Informasi Aplikasi"
-                        )
-                    }
-                    FilledTonalIconButton(
-                        onClick = onAddContainer,
-                        modifier = Modifier.padding(end = 8.dp),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = "Tambah Kontainer Proot"
-                        )
+                        if (uiState.availableUpdate != null) {
+                            OutlinedButton(
+                                onClick = onShowUpdateDialog,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = Color.Transparent,
+                                    contentColor = Color(0xFFFFC400)
+                                ),
+                                border = BorderStroke(1.2.dp, Color(0xFFFFC400)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier.height(32.dp),
+                                shape = RoundedCornerShape(50)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.ArrowDownward,
+                                    contentDescription = "Pembaruan Tersedia",
+                                    modifier = Modifier.size(15.dp),
+                                    tint = Color(0xFFFFC400)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Update",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFFFFC400),
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                        OutlinedIconButton(
+                            onClick = onOpenEditor,
+                            modifier = Modifier.size(32.dp),
+                            shape = CircleShape,
+                            colors = IconButtonDefaults.outlinedIconButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = Color(0xFFC084FC)
+                            ),
+                            border = BorderStroke(1.2.dp, Color(0xFFC084FC))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Code,
+                                contentDescription = "Buka Code Editor",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        OutlinedIconButton(
+                            onClick = onOpenBrowser,
+                            modifier = Modifier.size(32.dp),
+                            shape = CircleShape,
+                            colors = IconButtonDefaults.outlinedIconButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = Color(0xFF38BDF8)
+                            ),
+                            border = BorderStroke(1.2.dp, Color(0xFF38BDF8))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Language,
+                                contentDescription = "Buka Browser",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        OutlinedIconButton(
+                            onClick = onOpenAbout,
+                            modifier = Modifier.size(32.dp),
+                            shape = CircleShape,
+                            colors = IconButtonDefaults.outlinedIconButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = Color(0xFF94A3B8)
+                            ),
+                            border = BorderStroke(1.2.dp, Color(0xFF94A3B8))
+                        ) {
+                            Text(
+                                text = "i",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF94A3B8)
+                            )
+                        }
+                        OutlinedIconButton(
+                            onClick = onAddContainer,
+                            modifier = Modifier.size(32.dp),
+                            shape = CircleShape,
+                            colors = IconButtonDefaults.outlinedIconButtonColors(
+                                containerColor = Color.Transparent,
+                                contentColor = Color(0xFF2DD4BF)
+                            ),
+                            border = BorderStroke(1.2.dp, Color(0xFF2DD4BF))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = "Tambah Kontainer Proot",
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -317,7 +377,7 @@ fun HomeScreen(
                                     onOpenLauncher(container.id, container.name, container.rootfsPath)
                                 }
                             },
-                            onOpenEditor = { onOpenEditor(container.id) },
+                            onOpenEditor = { onOpenContainerEditor(container.id) },
                             onStopSession = { onStopSession(container.id) },
                             onOpenSettings = { onOpenSettings(container.id) },
                             onCleanCache = { containerToCleanCache = container },

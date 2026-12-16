@@ -607,6 +607,7 @@ fun EditorScreen(
                         documentRevision = activeTab.documentRevision,
                         settings = editorSettings,
                         theme = currentTheme,
+                        pluginManager = viewModel.documentManager.pluginManager,
                         onDocumentEdited = {
                             viewModel.markActiveTabDirty(activeTab.filePath, context)
                         },

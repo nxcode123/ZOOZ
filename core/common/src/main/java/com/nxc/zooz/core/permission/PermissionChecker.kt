@@ -23,14 +23,10 @@ object PermissionChecker {
     }
 
     fun requiredMediaOrStoragePermissions(): List<String> {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            listOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.READ_MEDIA_AUDIO
-            )
-        } else {
+        return if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
             listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+        } else {
+            emptyList()
         }
     }
 
@@ -40,12 +36,16 @@ object PermissionChecker {
         }
     }
 
-    fun hasAllFilesAccess(context: Context): Boolean {
+    fun hasStoragePermission(context: Context): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager()
         } else {
             hasAllMediaOrStoragePermissions(context)
         }
+    }
+
+    fun hasAllFilesAccess(context: Context): Boolean {
+        return hasStoragePermission(context)
     }
 
     fun createAllFilesAccessIntent(context: Context): Intent {

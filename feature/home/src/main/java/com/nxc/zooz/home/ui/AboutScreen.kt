@@ -16,11 +16,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Memory
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,11 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
-import com.nxc.zooz.core.update.AppUpdateInfo
-import com.nxc.zooz.core.update.AppUpdateManager
-import com.nxc.zooz.core.update.AppUpdateResult
-import com.nxc.zooz.home.ui.components.AppUpdateDialog
-import kotlinx.coroutines.launch
 
 private data class OpenSourceLib(
     val name: String,
@@ -66,6 +57,24 @@ private val openSourceLibraries = listOf(
         summary = "Library Rust RFB/VNC client untuk dekode dan rendering remote desktop secara native."
     ),
     OpenSourceLib(
+        name = "adblock-rust",
+        license = "MPL-2.0",
+        url = "https://github.com/brave/adblock-rust",
+        summary = "Engine pemblokir iklan & tracker pada Web Browser."
+    ),
+    OpenSourceLib(
+        name = "ropey",
+        license = "MIT",
+        url = "https://github.com/cessen/ropey",
+        summary = "Text buffer berbasis rope berkecepatan tinggi pada Code Editor."
+    ),
+    OpenSourceLib(
+        name = "tar / flate2 / xz2",
+        license = "MIT / Apache-2.0",
+        url = "https://crates.io",
+        summary = "Engine ekstraksi & kompresi arsip rootfs Rust."
+    ),
+    OpenSourceLib(
         name = "Jetpack Compose & AndroidX",
         license = "Apache-2.0",
         url = "https://developer.android.com/jetpack",
@@ -81,14 +90,6 @@ fun AboutScreen(
 ) {
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-
-    var isCheckingUpdate by remember { mutableStateOf(false) }
-    var updateInfoForDialog by remember { mutableStateOf<AppUpdateInfo?>(null) }
-    var currentVersionForDialog by remember { mutableStateOf("") }
-    var isDownloadingUpdate by remember { mutableStateOf(false) }
-    var downloadUpdateProgress by remember { mutableIntStateOf(0) }
 
     val (versionName, versionCode) = remember(context) {
         runCatching {
@@ -115,70 +116,8 @@ fun AboutScreen(
         Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown"
     }
 
-    fun performManualUpdateCheck() {
-        if (isCheckingUpdate) return
-        isCheckingUpdate = true
-        scope.launch {
-            when (val result = AppUpdateManager.checkUpdate(context, isManualCheck = true)) {
-                is AppUpdateResult.UpdateAvailable -> {
-                    isCheckingUpdate = false
-                    updateInfoForDialog = result.updateInfo
-                    currentVersionForDialog = result.currentVersion
-                }
-                is AppUpdateResult.NoUpdateAvailable -> {
-                    isCheckingUpdate = false
-                    snackbarHostState.showSnackbar("ZOOZ sudah dalam versi terbaru (v${result.currentVersion}).")
-                }
-                is AppUpdateResult.NotConfigured -> {
-                    isCheckingUpdate = false
-                    snackbarHostState.showSnackbar("Repository GitHub belum dikonfigurasi (OWNER_GITHUB).")
-                }
-                is AppUpdateResult.Error -> {
-                    isCheckingUpdate = false
-                    snackbarHostState.showSnackbar("Gagal memeriksa pembaruan: Periksa koneksi internet.")
-                }
-            }
-        }
-    }
-
-    updateInfoForDialog?.let { updateInfo ->
-        AppUpdateDialog(
-            updateInfo = updateInfo,
-            currentVersion = currentVersionForDialog,
-            isDownloading = isDownloadingUpdate,
-            downloadProgress = downloadUpdateProgress,
-            onConfirmUpdate = {
-                isDownloadingUpdate = true
-                scope.launch {
-                    try {
-                        val apkFile = AppUpdateManager.downloadApk(
-                            context = context,
-                            url = updateInfo.downloadUrl,
-                            onProgress = { progress ->
-                                downloadUpdateProgress = progress
-                            }
-                        )
-                        isDownloadingUpdate = false
-                        updateInfoForDialog = null
-                        AppUpdateManager.installApk(context, apkFile)
-                    } catch (e: Exception) {
-                        isDownloadingUpdate = false
-                        snackbarHostState.showSnackbar("Gagal mengunduh pembaruan: ${e.localizedMessage}")
-                    }
-                }
-            },
-            onDismissUpdate = { skip ->
-                if (skip) {
-                    AppUpdateManager.saveSkippedVersion(context, updateInfo.remoteVersion)
-                }
-                updateInfoForDialog = null
-            }
-        )
-    }
-
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = {
@@ -213,9 +152,7 @@ fun AboutScreen(
                 AppIdentityCard(
                     versionName = versionName,
                     versionCode = versionCode,
-                    deviceArch = deviceArch,
-                    isCheckingUpdate = isCheckingUpdate,
-                    onCheckUpdate = { performManualUpdateCheck() }
+                    deviceArch = deviceArch
                 )
             }
 
@@ -255,9 +192,7 @@ fun AboutScreen(
 private fun AppIdentityCard(
     versionName: String,
     versionCode: Long,
-    deviceArch: String,
-    isCheckingUpdate: Boolean,
-    onCheckUpdate: () -> Unit
+    deviceArch: String
 ) {
     val context = LocalContext.current
     val appIconBitmap = remember(context) {
@@ -309,31 +244,6 @@ private fun AppIdentityCard(
                 InfoRow(label = "Arsitektur Perangkat", value = deviceArch)
             }
 
-            Button(
-                onClick = onCheckUpdate,
-                enabled = !isCheckingUpdate,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                if (isCheckingUpdate) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Memeriksa Pembaruan...")
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Cek Pembaruan")
-                }
-            }
-
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
             Text(
@@ -344,11 +254,11 @@ private fun AppIdentityCard(
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FeatureBullet("PRoot Linux tanpa akses root kernel")
-                FeatureBullet("Terminal Rust PTY berkinerja tinggi")
-                FeatureBullet("Code Editor dengan sintaks highlight")
-                FeatureBullet("Native/External VNC Desktop")
-                FeatureBullet("In-App Web Browser terintegrasi")
+                FeatureBullet("Lingkungan Linux PRoot tanpa akses root (instalasi, backup & restore arsip)")
+                FeatureBullet("Terminal PTY berkinerja tinggi dengan multi-sesi & pencarian teks")
+                FeatureBullet("Code Editor dengan syntax highlighting, file explorer & dukungan ekstensi")
+                FeatureBullet("Desktop VNC Native & Eksternal dengan dukungan audio")
+                FeatureBullet("Web Browser Multi-Tab dengan pemblokir iklan & mode samaran")
             }
         }
     }

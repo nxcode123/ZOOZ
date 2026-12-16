@@ -3,6 +3,11 @@
     native <methods>;
 }
 
+-keep class com.nxc.zooz.data.nativebridge.NativePtyBridge$* {
+    <init>(...);
+    *;
+}
+
 -keep class com.nxc.zooz.data.nativebridge.ZoozNativeBridge {
     public <methods>;
     native <methods>;
@@ -27,6 +32,3 @@
 -keepclasseswithmembernames class * {
     native <methods>;
 }
-
--dontwarn org.apache.commons.compress.**
--dontwarn org.tukaani.xz.**

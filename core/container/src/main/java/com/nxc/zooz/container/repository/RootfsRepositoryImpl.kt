@@ -395,7 +395,7 @@ class RootfsRepositoryImpl(
                 hasBusyboxBinary = hasBusybox,
                 nativeLibsDir = paths.nativeLibsDir.absolutePath,
                 hasNotificationPermission = PermissionChecker.hasNotificationPermission(context),
-                hasStoragePermission = PermissionChecker.hasAllMediaOrStoragePermissions(context),
+                hasStoragePermission = PermissionChecker.hasStoragePermission(context),
                 rootfsInstalled = paths.hasActiveRootfs(),
                 notes = notes
             )

@@ -32,7 +32,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.nxc.zooz.ZoozApp
-import com.nxc.zooz.browser.ui.BrowserScreen
+import com.nxc.zooz.browser.ui.screens.BrowserScreen
+import com.nxc.zooz.browser.ui.screens.BrowserViewModel
 import com.nxc.zooz.core.logging.ZoozLogger
 import com.nxc.zooz.editor.ui.screens.EditorScreen
 import com.nxc.zooz.editor.ui.screens.EditorSettingsScreen
@@ -247,6 +248,7 @@ fun ZoozNavGraph(
         composable(ZoozRoute.Home.route) {
             val factory = remember(app) {
                 HomeViewModel.factory(
+                    context = app,
                     rootfsRepository = app.rootfsRepository,
                     manageSession = app.manageTerminalSessionUseCase,
                     guiServerManager = app.guiServerManager,
@@ -272,7 +274,13 @@ fun ZoozNavGraph(
                         launchSingleTop = true
                     }
                 },
-                onOpenEditor = { containerId ->
+                onOpenEditor = {
+                    val targetContainerId = viewModel.uiState.value.containers.firstOrNull()?.id ?: "default"
+                    navController.navigate(ZoozRoute.Editor.route(targetContainerId)) {
+                        launchSingleTop = true
+                    }
+                },
+                onOpenContainerEditor = { containerId ->
                     navController.navigate(ZoozRoute.Editor.route(containerId)) {
                         launchSingleTop = true
                     }
@@ -292,6 +300,11 @@ fun ZoozNavGraph(
                 },
                 onOpenLauncher = { containerId, containerName, _ ->
                     activeLauncherInfo = containerId to containerName
+                },
+                onOpenBrowser = {
+                    navController.navigate(ZoozRoute.Browser.route()) {
+                        launchSingleTop = true
+                    }
                 }
             )
         }
@@ -374,7 +387,9 @@ fun ZoozNavGraph(
                     containerId = containerId,
                     initialFilePath = null,
                     rootfsRepository = app.rootfsRepository,
-                    dispatchers = app.dispatchers
+                    dispatchers = app.dispatchers,
+                    configRepository = app.configRepository,
+                    prootCommandBuilder = app.prootCommandBuilder
                 )
             }
             val viewModel: EditorViewModel = viewModel(factory = factory)
@@ -433,10 +448,18 @@ fun ZoozNavGraph(
         }
 
         composable(ZoozRoute.Browser.route) {
+            val factory = remember(app) {
+                BrowserViewModel.factory(
+                    application = app,
+                    rootfsRepository = app.rootfsRepository
+                )
+            }
+            val viewModel: BrowserViewModel = viewModel(factory = factory)
             BrowserScreen(
                 onBack = {
                     navController.popBackStack()
-                }
+                },
+                viewModel = viewModel
             )
         }
 

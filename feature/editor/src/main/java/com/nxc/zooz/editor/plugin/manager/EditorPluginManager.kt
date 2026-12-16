@@ -5,6 +5,8 @@ import android.util.Log
 import com.nxc.zooz.editor.plugin.api.*
 import com.nxc.zooz.editor.plugin.builtin.*
 import com.nxc.zooz.editor.plugin.hooks.EditorHookEvent
+import com.nxc.zooz.editor.threading.EditorDispatchers
+import kotlinx.coroutines.withContext
 
 class EditorPluginManager {
     private val TAG = "EditorPluginManager"
@@ -13,8 +15,29 @@ class EditorPluginManager {
     private var prefs: android.content.SharedPreferences? = null
     private var externalLoaded = false
 
+    private fun logDebug(tag: String, msg: String) {
+        try {
+            Log.d(tag, msg)
+        } catch (_: Throwable) {
+            println("[$tag] $msg")
+        }
+    }
+
+    private fun logError(tag: String, msg: String, t: Throwable? = null) {
+        try {
+            Log.e(tag, msg, t)
+        } catch (_: Throwable) {
+            println("[$tag] $msg: ${t?.message}")
+        }
+    }
+
     var documentManagerProvider: (() -> com.nxc.zooz.editor.manager.EditorDocumentManager?)? = null
-    var statusMessageConsumer: ((String) -> Unit)? = { msg -> Log.d(TAG, "Status: $msg") }
+    var statusMessageConsumer: ((String) -> Unit)? = { msg -> logDebug(TAG, "Status: $msg") }
+
+    var prootCommandBuilderProvider: (() -> com.nxc.zooz.core.proot.ProotCommandBuilder?)? = null
+    var configRepositoryProvider: (() -> com.nxc.zooz.container.repository.ConfigRepository?)? = null
+    var rootfsRepositoryProvider: (() -> com.nxc.zooz.container.repository.RootfsRepository?)? = null
+    var activeContainerIdProvider: (() -> String?)? = null
 
     init {
         registerPlugin(AutoPairExtension())
@@ -48,7 +71,7 @@ class EditorPluginManager {
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error loading external extensions: ${e.message}", e)
+                logError(TAG, "Error loading external extensions: ${e.message}", e)
             }
         }
     }
@@ -63,7 +86,7 @@ class EditorPluginManager {
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error rescanning external extensions: ${e.message}", e)
+            logError(TAG, "Error rescanning external extensions: ${e.message}", e)
         }
     }
 
@@ -129,9 +152,9 @@ class EditorPluginManager {
             val ctx = createExtensionContext(plugin)
             plugin.onActivate(ctx)
             activePlugins.add(plugin.id)
-            Log.d(TAG, "Activated extension: ${plugin.id}")
+            logDebug(TAG, "Activated extension: ${plugin.id}")
         } catch (e: Throwable) {
-            Log.e(TAG, "Error activating extension ${plugin.id}: ${e.message}", e)
+            logError(TAG, "Error activating extension ${plugin.id}: ${e.message}", e)
         }
     }
 
@@ -140,9 +163,9 @@ class EditorPluginManager {
         try {
             plugin.onDeactivate()
             activePlugins.remove(plugin.id)
-            Log.d(TAG, "Deactivated extension: ${plugin.id}")
+            logDebug(TAG, "Deactivated extension: ${plugin.id}")
         } catch (e: Throwable) {
-            Log.e(TAG, "Error deactivating extension ${plugin.id}: ${e.message}", e)
+            logError(TAG, "Error deactivating extension ${plugin.id}: ${e.message}", e)
         }
     }
 
@@ -156,7 +179,7 @@ class EditorPluginManager {
                 val ctx = createExtensionContext(plugin)
                 plugin.onHook(event, ctx)
             } catch (e: Throwable) {
-                Log.e(TAG, "Error in extension ${plugin.id} handling hook $event: ${e.message}", e)
+                logError(TAG, "Error in extension ${plugin.id} handling hook $event: ${e.message}", e)
             }
         }
     }
@@ -169,7 +192,7 @@ class EditorPluginManager {
                 val handled = plugin.onCommand(commandId, ctx)
                 if (handled) return true
             } catch (e: Throwable) {
-                Log.e(TAG, "Error executing command $commandId in extension ${plugin.id}: ${e.message}", e)
+                logError(TAG, "Error executing command $commandId in extension ${plugin.id}: ${e.message}", e)
             }
         }
         for (plugin in plugins.values) {
@@ -182,11 +205,15 @@ class EditorPluginManager {
                     val handled = plugin.onCommand(commandId, ctx)
                     if (handled) return true
                 } catch (e: Throwable) {
-                    Log.e(TAG, "Error executing command $commandId in extension ${plugin.id}: ${e.message}", e)
+                    logError(TAG, "Error executing command $commandId in extension ${plugin.id}: ${e.message}", e)
                 }
             }
         }
         return false
+    }
+
+    suspend fun executeCommandAsync(commandId: String): Boolean = withContext(EditorDispatchers.io) {
+        executeCommand(commandId)
     }
 
     fun getRegisteredExtensions(): List<Triple<ExtensionManifest, Boolean, Boolean>> {
@@ -214,7 +241,11 @@ class EditorPluginManager {
             extensionId = plugin.id,
             manifest = plugin.manifest,
             documentManagerProvider = { documentManagerProvider?.invoke() },
-            statusMessageConsumer = { msg -> statusMessageConsumer?.invoke(msg) }
+            statusMessageConsumer = { msg -> statusMessageConsumer?.invoke(msg) },
+            prootCommandBuilder = prootCommandBuilderProvider?.invoke(),
+            configRepository = configRepositoryProvider?.invoke(),
+            rootfsRepository = rootfsRepositoryProvider?.invoke(),
+            activeContainerId = activeContainerIdProvider?.invoke()
         )
     }
 }
@@ -223,7 +254,11 @@ class EditorExtensionContext(
     override val extensionId: String,
     override val manifest: ExtensionManifest,
     private val documentManagerProvider: () -> com.nxc.zooz.editor.manager.EditorDocumentManager?,
-    private val statusMessageConsumer: (String) -> Unit
+    private val statusMessageConsumer: (String) -> Unit,
+    val prootCommandBuilder: com.nxc.zooz.core.proot.ProotCommandBuilder? = null,
+    val configRepository: com.nxc.zooz.container.repository.ConfigRepository? = null,
+    val rootfsRepository: com.nxc.zooz.container.repository.RootfsRepository? = null,
+    val activeContainerId: String? = null
 ) : ExtensionContext {
     private val activeBufferId: Long
         get() = documentManagerProvider()?.activeBufferId?.value ?: -1L
@@ -258,12 +293,83 @@ class EditorExtensionContext(
     }
 
     override fun runContainerCommand(command: String, input: String): String? {
+        if (command.isBlank()) return null
+
+        val containerId = activeContainerId
+        val builder = prootCommandBuilder
+        val configRepo = configRepository
+        val rootfsRepo = rootfsRepository
+
+        val pb: ProcessBuilder = if (!containerId.isNullOrBlank() && builder != null && configRepo != null && rootfsRepo != null) {
+            try {
+                val prootConfig = kotlinx.coroutines.runBlocking { configRepo.getProotConfigForContainer(containerId) }
+                val userConfig = kotlinx.coroutines.runBlocking { configRepo.getUserAccountConfigForContainer(containerId) }
+                val rootfsDir = rootfsRepo.getRootfsDir(containerId)
+
+                val cmdList = builder.buildLaunchCommand(
+                    prootConfig = prootConfig,
+                    userConfig = userConfig,
+                    rootfsDir = rootfsDir,
+                    customCommand = command
+                )
+                val envEntries = builder.buildEnvironment(
+                    prootConfig = prootConfig,
+                    userConfig = userConfig
+                )
+
+                val processBuilder = ProcessBuilder(cmdList)
+                processBuilder.redirectErrorStream(true)
+                val envMap = processBuilder.environment()
+                for (entry in envEntries) {
+                    val parts = entry.split("=", limit = 2)
+                    if (parts.size == 2) {
+                        envMap[parts[0]] = parts[1]
+                    }
+                }
+                processBuilder
+            } catch (e: Exception) {
+                ProcessBuilder("/bin/sh", "-c", command).redirectErrorStream(true)
+            }
+        } else {
+            ProcessBuilder("/bin/sh", "-c", command).redirectErrorStream(true)
+        }
+
         return try {
-            val process = ProcessBuilder(command.split("\\s+".toRegex()))
-                .redirectErrorStream(true)
-                .start()
-            process.outputStream.use { it.write(input.toByteArray()) }
-            process.inputStream.bufferedReader().use { it.readText() }
+            val process = pb.start()
+
+            if (input.isNotEmpty()) {
+                try {
+                    process.outputStream.bufferedWriter().use { writer ->
+                        writer.write(input)
+                        writer.flush()
+                    }
+                } catch (_: Exception) {}
+            } else {
+                try { process.outputStream.close() } catch (_: Exception) {}
+            }
+
+            val outputBuilder = StringBuilder()
+            val readerThread = Thread {
+                try {
+                    process.inputStream.bufferedReader().use { reader ->
+                        val buffer = CharArray(1024)
+                        var read: Int
+                        while (reader.read(buffer).also { read = it } != -1) {
+                            outputBuilder.appendRange(buffer, 0, read)
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+            readerThread.start()
+
+            val finished = process.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)
+            if (!finished) {
+                process.destroyForcibly()
+                readerThread.interrupt()
+                return null
+            }
+            readerThread.join(1000)
+            outputBuilder.toString()
         } catch (e: Exception) {
             null
         }

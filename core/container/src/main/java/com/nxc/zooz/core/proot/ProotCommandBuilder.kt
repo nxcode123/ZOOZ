@@ -5,7 +5,10 @@ import com.nxc.zooz.container.model.UserAccountConfig
 import com.nxc.zooz.container.rootfs.RootfsInitializer
 import com.nxc.zooz.core.fs.ZoozPaths
 import com.nxc.zooz.core.shell.ShellEscaper
+import com.nxc.zooz.data.nativebridge.ZoozNativeBridge
 import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
 
 class ProotCommandBuilder(
     private val paths: ZoozPaths
@@ -18,6 +21,107 @@ class ProotCommandBuilder(
         forceDisableSeccomp: Boolean = false,
         customCommand: String? = null
     ): List<String> {
+        paths.ensureBaseDirectories()
+        repairRootfsPermissions(rootfsDir)
+
+        if (ZoozNativeBridge.isNativeReady) {
+            val configJson = createConfigJson(prootConfig, userConfig, rootfsDir, forceDisableSeccomp, customCommand)
+            val jsonResult = ZoozNativeBridge.buildProotLaunchConfig(configJson)
+            if (!jsonResult.isNullOrBlank()) {
+                val root = JSONObject(jsonResult)
+                val cmdArray = root.optJSONArray("command")
+                if (cmdArray != null) {
+                    val list = mutableListOf<String>()
+                    for (i in 0 until cmdArray.length()) {
+                        list.add(cmdArray.getString(i))
+                    }
+                    return list
+                }
+            }
+        }
+
+        return fallbackBuildLaunchCommand(prootConfig, userConfig, rootfsDir, forceDisableSeccomp, customCommand)
+    }
+
+    fun buildEnvironment(
+        prootConfig: ProotConfig,
+        userConfig: UserAccountConfig,
+        forceDisableSeccomp: Boolean = false
+    ): Array<String> {
+        if (ZoozNativeBridge.isNativeReady) {
+            val configJson = createConfigJson(prootConfig, userConfig, paths.rootfsDir, forceDisableSeccomp, null)
+            val jsonResult = ZoozNativeBridge.buildProotLaunchConfig(configJson)
+            if (!jsonResult.isNullOrBlank()) {
+                val root = JSONObject(jsonResult)
+                val envArray = root.optJSONArray("environment")
+                if (envArray != null) {
+                    val list = mutableListOf<String>()
+                    for (i in 0 until envArray.length()) {
+                        list.add(envArray.getString(i))
+                    }
+                    return list.toTypedArray()
+                }
+            }
+        }
+
+        return fallbackBuildEnvironment(prootConfig, userConfig, forceDisableSeccomp)
+    }
+
+    private fun createConfigJson(
+        prootConfig: ProotConfig,
+        userConfig: UserAccountConfig,
+        rootfsDir: File,
+        forceDisableSeccomp: Boolean,
+        customCommand: String?
+    ): String {
+        paths.ensureBaseDirectories()
+        val cfg = prootConfig.validated()
+        val effectiveUser = userConfig.effectiveUser()
+        val homeDir = userConfig.effectiveHomeDir()
+        val shell = userConfig.shellPath.ifBlank { cfg.defaultShell }
+        val dns = prootConfig.dnsServers.firstOrNull().orEmpty()
+
+        val executableLoader = paths.prepareExecutableLoader()
+        val loaderPath = when {
+            executableLoader != null && executableLoader.exists() -> executableLoader.absolutePath
+            paths.prootLoaderBinary.exists() -> paths.prootLoaderBinary.absolutePath
+            else -> null
+        }
+
+        val root = JSONObject().apply {
+            put("proot_binary", paths.prootBinary.absolutePath)
+            put("rootfs_dir", rootfsDir.absolutePath)
+            put("working_directory", cfg.workingDirectory)
+            put("effective_user", effectiveUser)
+            put("effective_home_dir", homeDir)
+            put("shell_path", shell)
+            put("link2symlink", cfg.link2Symlinks)
+            put("kill_on_exit", forceDisableSeccomp || !cfg.useSeccomp)
+            put("kernel_release", cfg.kernelRelease)
+            put("mount_proc_sys_dev", cfg.mountProcSysDev)
+            put("mount_sdcard", cfg.mountSdcard)
+            put("shm_dir", paths.shmDir.absolutePath)
+            put("shared_storage_dir", if (paths.sharedStorageDir.exists()) paths.sharedStorageDir.absolutePath else JSONObject.NULL)
+            put("tmp_dir", paths.tmpDir.absolutePath)
+            put("native_libs_dir", paths.nativeLibsDir.absolutePath)
+            put("busybox_binary", if (paths.busyboxBinary.exists()) paths.busyboxBinary.absolutePath else JSONObject.NULL)
+            put("loader_binary", loaderPath ?: JSONObject.NULL)
+            put("hostname", prootConfig.hostname)
+            put("dns_server", dns)
+            put("custom_command", customCommand ?: JSONObject.NULL)
+            put("extra_binds", JSONArray())
+            put("extra_env", JSONArray())
+        }
+        return root.toString()
+    }
+
+    private fun fallbackBuildLaunchCommand(
+        prootConfig: ProotConfig,
+        userConfig: UserAccountConfig,
+        rootfsDir: File,
+        forceDisableSeccomp: Boolean,
+        customCommand: String?
+    ): List<String> {
         val cfg = prootConfig.validated()
         val effectiveUser = userConfig.effectiveUser()
         val homeDir = userConfig.effectiveHomeDir()
@@ -28,8 +132,6 @@ class ProotCommandBuilder(
             cfg.workingDirectory
         }
 
-        paths.ensureBaseDirectories()
-        repairRootfsPermissions(rootfsDir)
         val rootfsTmpDir = File(rootfsDir, "tmp").apply {
             mkdirs()
             runCatching {
@@ -99,7 +201,6 @@ class ProotCommandBuilder(
             File(rootfsDir, "bin/bash"),
             File(rootfsDir, "usr/bin/bash")
         )
-        // Ensure execute bits are set on all candidates and their targets
         rootfsShCandidates.forEach { candidate ->
             if (candidate.exists()) {
                 candidate.setReadable(true, false)
@@ -146,10 +247,10 @@ class ProotCommandBuilder(
         return cmd
     }
 
-    fun buildEnvironment(
+    private fun fallbackBuildEnvironment(
         prootConfig: ProotConfig,
         userConfig: UserAccountConfig,
-        forceDisableSeccomp: Boolean = false
+        forceDisableSeccomp: Boolean
     ): Array<String> {
         val homeDir = userConfig.effectiveHomeDir()
         val effectiveUser = userConfig.effectiveUser()
@@ -241,7 +342,6 @@ class ProotCommandBuilder(
         val etcDir = File(rootfsDir, "etc")
         if (!etcDir.exists()) return
 
-        // Perbaiki /etc/resolv.conf jika mati atau berupa symlink rusak
         runCatching {
             val resolvConf = File(etcDir, "resolv.conf")
             if (java.nio.file.Files.isSymbolicLink(resolvConf.toPath()) || !resolvConf.exists() || resolvConf.length() == 0L) {
@@ -251,7 +351,6 @@ class ProotCommandBuilder(
             }
         }
 
-        // Perbaiki /etc/zooz_proc/uuid dan /etc/zooz_proc/boot_id
         runCatching {
             val zoozProcDir = File(etcDir, "zooz_proc").apply { mkdirs() }
             val uuidFile = File(zoozProcDir, "uuid")
@@ -266,7 +365,6 @@ class ProotCommandBuilder(
             }
         }
 
-        // Perbaiki /etc/zooz_py/sitecustomize.py agar subprocess Python menggunakan fork + execve stabil di PRoot
         runCatching {
             val zoozPyDir = File(etcDir, "zooz_py").apply { mkdirs() }
             val siteCustomize = File(zoozPyDir, "sitecustomize.py")
@@ -276,7 +374,6 @@ class ProotCommandBuilder(
             }
         }
 
-        // Perbaiki /etc/apt/apt.conf.d/99no-sandbox agar 'apt update' berjalan tanpa drop ke user _apt yang gagal di PRoot
         runCatching {
             val aptConfDir = File(etcDir, "apt/apt.conf.d").apply { mkdirs() }
             val noSandboxFile = File(aptConfDir, "99no-sandbox")
@@ -286,7 +383,6 @@ class ProotCommandBuilder(
             }
         }
 
-        // Pastikan direktori tempat apt menulis paket & lisensi dapat diakses
         listOf("tmp", "var/tmp", "var/lib/apt/lists/partial", "var/log/apt").forEach { rel ->
             File(rootfsDir, rel).apply {
                 if (!exists()) mkdirs()

@@ -25,4 +25,7 @@ object ZoozNativeBridge {
     external fun writeInput(sessionId: String, data: ByteArray): Int
     external fun resizeTerminal(sessionId: String, cols: Int, rows: Int, xpixel: Int, ypixel: Int): Int
     external fun closeSession(sessionId: String): Int
+
+    external fun buildProotLaunchConfig(configJson: String): String?
+    external fun parseAnsiToViewport(rawText: String, cols: Int, rows: Int): String?
 }

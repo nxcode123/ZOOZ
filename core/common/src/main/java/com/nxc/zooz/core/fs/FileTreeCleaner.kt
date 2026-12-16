@@ -1,5 +1,6 @@
 package com.nxc.zooz.core.fs
 
+import com.nxc.zooz.data.nativebridge.NativeFsBridge
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.LinkOption
@@ -7,6 +8,10 @@ import java.nio.file.LinkOption
 object FileTreeCleaner {
 
     fun deleteRecursively(target: File): Boolean {
+        val nativeDeleted = NativeFsBridge.deleteTree(target.absolutePath)
+        if (nativeDeleted) {
+            return true
+        }
         if (!target.exists() && !Files.isSymbolicLink(target.toPath())) {
             return true
         }
@@ -49,6 +54,10 @@ object FileTreeCleaner {
     }
 
     fun calculateDirectorySizeBytes(file: File): Long {
+        val nativeSize = NativeFsBridge.calculateDirSize(file.absolutePath)
+        if (nativeSize >= 0L) {
+            return nativeSize
+        }
         if (!file.exists()) return 0L
         if (Files.isSymbolicLink(file.toPath())) return 0L
         if (file.isFile) return file.length()

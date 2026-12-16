@@ -51,6 +51,39 @@ data class TerminalViewportState(
     val scrollbackLinesCount: Int = 0
 ) {
     companion object {
+        fun parseFromAnsi(
+            rawText: String,
+            cols: Int = 80,
+            rows: Int = 24
+        ): TerminalViewportState {
+            if (rawText.isEmpty()) {
+                val safeCols = kotlin.math.max(10, cols)
+                val safeRows = kotlin.math.max(4, rows)
+                return TerminalViewportState(
+                    cols = safeCols,
+                    rows = safeRows,
+                    cursorX = 0,
+                    cursorY = 0,
+                    isCursorVisible = false,
+                    lines = List(safeRows) { RowState(emptyList()) },
+                    scrollbackLinesCount = 0
+                )
+            }
+            val jsonResult = if (ZoozNativeBridge.isNativeReady) {
+                ZoozNativeBridge.parseAnsiToViewport(rawText, cols, rows)
+            } else null
+
+            return if (!jsonResult.isNullOrEmpty()) {
+                try {
+                    fromJson(jsonResult)
+                } catch (e: Exception) {
+                    TerminalViewportState(cols = cols, rows = rows)
+                }
+            } else {
+                TerminalViewportState(cols = cols, rows = rows)
+            }
+        }
+
         fun fromJson(jsonStr: String): TerminalViewportState {
             val root = JSONObject(jsonStr)
             val cols = root.optInt("cols", 80)

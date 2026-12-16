@@ -1,5 +1,6 @@
 package com.nxc.zooz.core.arch
 
+import com.nxc.zooz.data.nativebridge.NativeInspectorBridge
 import java.io.File
 import java.io.InputStream
 
@@ -26,6 +27,10 @@ object ElfArchChecker {
 
     fun detectFromFile(file: File): String? {
         if (!file.exists() || !file.isFile) return null
+        val nativeArch = NativeInspectorBridge.inspectElf(file.absolutePath)
+        if (!nativeArch.isNullOrBlank()) {
+            return nativeArch
+        }
         return runCatching {
             file.inputStream().use { detectFromStream(it) }
         }.getOrNull()
@@ -54,7 +59,7 @@ object ElfArchChecker {
             EM_ARM -> "armeabi-v7a"
             EM_X86_64 -> "x86_64"
             EM_386 -> "x86"
-            else -> "unknown($machine)"
+            else -> null
         }
     }
 

@@ -1,27 +1,133 @@
 use crate::error::{Result, ZoozError};
 use flate2::read::GzDecoder;
-use std::fs::File;
-use std::io::BufReader;
-use std::path::{Path, PathBuf};
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::os::unix::io::FromRawFd;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use tar::Archive;
 use xz2::read::XzDecoder;
+use zstd::stream::read::Decoder as ZstdDecoder;
 
-/// Extract rootfs archive (.tar.gz, .tgz, .tar.xz, .tar) to target directory with SELinux hardlink fallback (copying target file).
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
+
+pub struct CountingReader<R> {
+    inner: R,
+    counter: Arc<AtomicU64>,
+}
+
+impl<R: Read> CountingReader<R> {
+    pub fn new(inner: R, counter: Arc<AtomicU64>) -> Self {
+        Self { inner, counter }
+    }
+}
+
+impl<R: Read> Read for CountingReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.counter.fetch_add(n as u64, Ordering::Relaxed);
+        Ok(n)
+    }
+}
+
+#[cfg(unix)]
+fn set_file_mode(path: &Path, mode: u32) {
+    if let Ok(metadata) = fs::metadata(path) {
+        let mut perms = metadata.permissions();
+        perms.set_mode(mode);
+        let _ = fs::set_permissions(path, perms);
+    }
+}
+
+#[cfg(not(unix))]
+fn set_file_mode(_path: &Path, _mode: u32) {}
+
+#[cfg(unix)]
+fn set_exec_bit_if_needed(path: &Path) {
+    if let Ok(metadata) = fs::metadata(path) {
+        let mut perms = metadata.permissions();
+        let mode = perms.mode();
+        if mode & 0o111 == 0 {
+            perms.set_mode(mode | 0o755);
+            let _ = fs::set_permissions(path, perms);
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn set_exec_bit_if_needed(_path: &Path) {}
+
+/// Open archive file with SELinux fallback for /proc/self/fd/ file descriptors.
+pub fn open_archive_file<P: AsRef<Path>>(archive_path: P) -> Result<File> {
+    let archive_path = archive_path.as_ref();
+    let path_str = archive_path.to_string_lossy();
+    let mut file = if path_str.starts_with("/proc/self/fd/") {
+        let fd_str = &path_str["/proc/self/fd/".len()..];
+        let fd = match fd_str.parse::<i32>() {
+            Ok(fd) => fd,
+            Err(e) => return Err(ZoozError::Archive(format!("Failed to parse file descriptor from path {}: {e}", path_str))),
+        };
+        let dup_fd = unsafe { libc::dup(fd) };
+        if dup_fd < 0 {
+            return Err(ZoozError::Archive(format!("Failed to dup file descriptor {}: libc::dup returned {}", fd, dup_fd)));
+        }
+        let mut f = unsafe { File::from_raw_fd(dup_fd) };
+        if let Err(e) = f.seek(SeekFrom::Start(0)) {
+            return Err(ZoozError::Archive(format!("Failed to seek duplicated file descriptor {}: {e}", dup_fd)));
+        }
+        f
+    } else {
+        if !archive_path.exists() {
+            return Err(ZoozError::Archive(format!(
+                "Archive file does not exist: {:?}",
+                archive_path
+            )));
+        }
+        File::open(archive_path)?
+    };
+    Ok(file)
+}
+
+/// Extract rootfs archive (.tar.gz, .tgz, .tar.xz, .tar.zst, .tar) to target directory with SELinux hardlink fallback and progress reporting.
 pub fn extract_rootfs_archive<P: AsRef<Path>>(archive_path: P, target_dir: P) -> Result<()> {
+    extract_rootfs_archive_with_progress(archive_path, target_dir, 0, |_, _| {})
+}
+
+/// Extract rootfs archive with a periodic progress callback and expected total bytes fallback.
+pub fn extract_rootfs_archive_with_progress<P, F>(
+    archive_path: P,
+    target_dir: P,
+    expected_total_bytes: u64,
+    mut progress_cb: F,
+) -> Result<()>
+where
+    P: AsRef<Path>,
+    F: FnMut(u64, u64),
+{
     let archive_path = archive_path.as_ref();
     let target_dir = target_dir.as_ref();
 
-    if !archive_path.exists() {
-        return Err(ZoozError::Archive(format!(
-            "Archive file does not exist: {:?}",
-            archive_path
-        )));
-    }
+    let mut file = open_archive_file(archive_path)?;
+    let file_len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let total_bytes = if file_len > 0 { file_len } else { expected_total_bytes };
 
-    std::fs::create_dir_all(target_dir)?;
+    let bytes_counter = Arc::new(AtomicU64::new(0));
+    let counting_reader = CountingReader::new(file, bytes_counter.clone());
+    let mut buf_reader = BufReader::new(counting_reader);
 
-    let file = File::open(archive_path)?;
-    let buf_reader = BufReader::new(file);
+    // Read magic bytes using fill_buf() without consuming reader position
+    let buffer = match buf_reader.fill_buf() {
+        Ok(b) => b,
+        Err(e) => return Err(ZoozError::Archive(format!("Failed to read archive magic bytes: {e}"))),
+    };
+
+    let is_gzip = buffer.starts_with(&[0x1f, 0x8b]);
+    let is_xz = buffer.len() >= 6 && &buffer[0..6] == &[0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00];
+    let is_zstd = buffer.len() >= 4 && &buffer[0..4] == &[0x28, 0xb5, 0x2f, 0xfd];
+    let is_tar = buffer.len() >= 263 && &buffer[257..262] == b"ustar";
 
     let file_name = archive_path
         .file_name()
@@ -32,25 +138,30 @@ pub fn extract_rootfs_archive<P: AsRef<Path>>(archive_path: P, target_dir: P) ->
     crate::ffi::dispatch_diagnostic_log(
         "INFO",
         "Archive",
-        &format!("Extracting {:?} to {:?}", archive_path, target_dir),
+        &format!("Extracting {:?} to {:?} (total_bytes: {})", archive_path, target_dir, total_bytes),
     );
 
-    let unpack_result = if file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz") {
+    progress_cb(0, total_bytes);
+
+    let unpack_result = if is_gzip || file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz") {
         let gz = GzDecoder::new(buf_reader);
         let ar = Archive::new(gz);
-        unpack_with_fallback(ar, target_dir)
-    } else if file_name.ends_with(".tar.xz") || file_name.ends_with(".txz") {
+        unpack_with_progress_and_fallback(ar, target_dir, total_bytes, bytes_counter, progress_cb)
+    } else if is_xz || file_name.ends_with(".tar.xz") || file_name.ends_with(".txz") {
         let xz = XzDecoder::new(buf_reader);
         let ar = Archive::new(xz);
-        unpack_with_fallback(ar, target_dir)
-    } else if file_name.ends_with(".tar") {
-        let ar = Archive::new(buf_reader);
-        unpack_with_fallback(ar, target_dir)
+        unpack_with_progress_and_fallback(ar, target_dir, total_bytes, bytes_counter, progress_cb)
+    } else if is_zstd || file_name.ends_with(".tar.zst") || file_name.ends_with(".zst") {
+        match ZstdDecoder::new(buf_reader) {
+            Ok(zstd) => {
+                let ar = Archive::new(zstd);
+                unpack_with_progress_and_fallback(ar, target_dir, total_bytes, bytes_counter, progress_cb)
+            }
+            Err(e) => return Err(ZoozError::Archive(format!("Failed to initialize zstd decoder: {e}"))),
+        }
     } else {
-        return Err(ZoozError::Archive(format!(
-            "Unsupported archive format: {}",
-            file_name
-        )))
+        let ar = Archive::new(buf_reader);
+        unpack_with_progress_and_fallback(ar, target_dir, total_bytes, bytes_counter, progress_cb)
     };
 
     match unpack_result {
@@ -68,22 +179,47 @@ pub fn extract_rootfs_archive<P: AsRef<Path>>(archive_path: P, target_dir: P) ->
     }
 }
 
-fn unpack_with_fallback<R: std::io::Read>(
+fn unpack_with_progress_and_fallback<R: Read, F>(
     mut ar: Archive<R>,
     target_dir: &Path,
-) -> std::result::Result<(), std::io::Error> {
+    total_bytes: u64,
+    bytes_counter: Arc<AtomicU64>,
+    mut progress_cb: F,
+) -> std::result::Result<(), std::io::Error>
+where
+    F: FnMut(u64, u64),
+{
     ar.set_preserve_permissions(true);
     let entries = ar.entries()?;
     let mut pending_hardlinks: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut last_reported = 0u64;
+    let mut consecutive_errors = 0u32;
 
     for entry_res in entries {
+        let current_read = bytes_counter.load(Ordering::Relaxed);
+        if current_read >= last_reported + 256 * 1024 {
+            last_reported = current_read;
+            progress_cb(current_read, total_bytes);
+        }
+
         match entry_res {
             Ok(mut entry) => {
+                consecutive_errors = 0;
                 let entry_type = entry.header().entry_type();
                 let path = match entry.path() {
                     Ok(p) => p.into_owned(),
                     Err(_) => continue,
                 };
+
+                // Prevent path traversal escaping root
+                if path.components().any(|c| c == Component::ParentDir) {
+                    crate::ffi::dispatch_diagnostic_log(
+                        "WARN",
+                        "Archive",
+                        &format!("Skipping suspicious entry escaping root: {:?}", path),
+                    );
+                    continue;
+                }
 
                 // Collect hardlinks for post-processing fallback
                 if entry_type.is_hard_link() {
@@ -93,30 +229,75 @@ fn unpack_with_fallback<R: std::io::Read>(
                 }
 
                 if let Err(e) = entry.unpack_in(target_dir) {
-                    let is_link_error = entry_type.is_hard_link()
-                        || e.raw_os_error() == Some(13) // EACCES
-                        || e.raw_os_error() == Some(1)  // EPERM
-                        || e.to_string().contains("link");
+                    let raw_err = e.raw_os_error();
+                    let is_special_type = entry_type.is_hard_link()
+                        || entry_type.is_character_special()
+                        || entry_type.is_block_special()
+                        || entry_type.is_fifo()
+                        || entry_type.as_byte() == b's'
+                        || entry_type.as_byte() == b'S';
 
-                    if is_link_error {
+                    let is_ignorable = is_special_type
+                        || raw_err == Some(1)  // EPERM
+                        || raw_err == Some(13) // EACCES
+                        || raw_err == Some(95) // EOPNOTSUPP
+                        || e.to_string().contains("link")
+                        || e.to_string().contains("permission")
+                        || e.to_string().contains("Operation not permitted");
+
+                    if is_ignorable {
                         crate::ffi::dispatch_diagnostic_log(
                             "WARN",
                             "Archive",
-                            &format!("Hardlink blocked by SELinux, deferred to copy fallback: {:?}", path),
+                            &format!("Ignored non-fatal extraction warning for {:?}: {}", path, e),
                         );
                     } else {
                         return Err(e);
                     }
                 }
+
+                // Ensure executable permissions for binaries and scripts
+                let dest_path = target_dir.join(&path);
+                if dest_path.is_file() {
+                    let path_str = path.to_string_lossy();
+                    let is_in_exec_dir = path_str.starts_with("bin/")
+                        || path_str.starts_with("sbin/")
+                        || path_str.starts_with("usr/bin/")
+                        || path_str.starts_with("usr/sbin/")
+                        || path_str.starts_with("usr/local/bin/")
+                        || path_str.starts_with("usr/local/sbin/");
+                    let is_exec_file = dest_path.file_name().map_or(false, |name| {
+                        let name_str = name.to_string_lossy();
+                        name_str.starts_with("ld-") || name_str.contains(".so")
+                    });
+
+                    if is_in_exec_dir || is_exec_file {
+                        set_exec_bit_if_needed(&dest_path);
+                    }
+                }
             }
-            Err(e) => return Err(e),
+            Err(e) => {
+                consecutive_errors += 1;
+                crate::ffi::dispatch_diagnostic_log(
+                    "WARN",
+                    "Archive",
+                    &format!("Skipping corrupted archive entry (consecutive: {}): {}", consecutive_errors, e),
+                );
+                if consecutive_errors >= 10 {
+                    crate::ffi::dispatch_diagnostic_log(
+                        "ERROR",
+                        "Archive",
+                        &format!("Too many consecutive archive entry errors ({}), aborting extraction: {}", consecutive_errors, e),
+                    );
+                    return Err(e);
+                }
+            }
         }
     }
 
-    // Process pending hardlinks by copying the target file so binaries like perl, coreutils, dpkg aren't missing
+    // Process pending hardlinks by copying the target file if hardlink failed
     for (dest_rel, target_rel) in pending_hardlinks {
         let dest_path = target_dir.join(&dest_rel);
-        // target_rel can be relative to parent directory or archive root
         let target_path = if target_rel.is_absolute() {
             target_dir.join(target_rel.strip_prefix("/").unwrap_or(&target_rel))
         } else {
@@ -129,15 +310,14 @@ fn unpack_with_fallback<R: std::io::Read>(
 
         if target_path.exists() && !dest_path.exists() {
             if let Some(parent) = dest_path.parent() {
-                let _ = std::fs::create_dir_all(parent);
+                let _ = fs::create_dir_all(parent);
             }
-            if std::fs::copy(&target_path, &dest_path).is_ok() {
+            if fs::copy(&target_path, &dest_path).is_ok() {
                 #[cfg(unix)]
                 {
-                    use std::os::unix::fs::PermissionsExt;
-                    if let Ok(metadata) = std::fs::metadata(&target_path) {
+                    if let Ok(metadata) = fs::metadata(&target_path) {
                         let mode = metadata.permissions().mode();
-                        let _ = std::fs::set_permissions(&dest_path, std::fs::Permissions::from_mode(mode));
+                        set_file_mode(&dest_path, mode);
                     }
                 }
                 crate::ffi::dispatch_diagnostic_log(
@@ -149,36 +329,249 @@ fn unpack_with_fallback<R: std::io::Read>(
         }
     }
 
+    progress_cb(total_bytes, total_bytes);
+
     Ok(())
 }
 
-/// Inspect rootfs archive metadata (file count, format, total size).
-pub fn inspect_archive<P: AsRef<Path>>(path: P) -> Result<String> {
-    let path = path.as_ref();
-    if !path.exists() {
-        return Err(ZoozError::Archive(format!("File not found: {:?}", path)));
+#[derive(Serialize, Deserialize, Debug)]
+pub struct ArchiveInspectionResult {
+    pub format: String,
+    pub entry_count: i32,
+    pub has_etc_dir: bool,
+    pub has_bin_dir: bool,
+    pub detected_arch: Option<String>,
+    pub top_level_entries: Vec<String>,
+}
+
+pub fn inspect_elf_from_reader<R: Read>(mut r: R) -> Option<String> {
+    let mut header = [0u8; 20];
+    if r.read(&mut header).ok()? < 20 {
+        return None;
     }
-
-    let metadata = std::fs::metadata(path)?;
-    let file_size_mb = metadata.len() as f64 / (1024.0 * 1024.0);
-
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("unknown");
-
-    let format_str = if file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz") {
-        "gzip compressed tarball (.tar.gz)"
-    } else if file_name.ends_with(".tar.xz") || file_name.ends_with(".txz") {
-        "xz compressed tarball (.tar.xz)"
-    } else if file_name.ends_with(".tar") {
-        "uncompressed tarball (.tar)"
+    if &header[0..4] != b"\x7FELF" {
+        return None;
+    }
+    let ei_data = header[5];
+    let is_le = match ei_data {
+        1 => true,
+        2 => false,
+        _ => return None,
+    };
+    let machine = if is_le {
+        (header[18] as u16) | ((header[19] as u16) << 8)
     } else {
-        "unknown archive format"
+        ((header[18] as u16) << 8) | (header[19] as u16)
+    };
+    match machine {
+        183 => Some("arm64-v8a".to_string()),
+        40 => Some("armeabi-v7a".to_string()),
+        62 => Some("x86_64".to_string()),
+        3 => Some("x86".to_string()),
+        m => Some(format!("unknown({})", m)),
+    }
+}
+
+/// Inspect rootfs archive metadata and structure with fast early-exit and magic byte detection.
+pub fn inspect_archive_json<P: AsRef<Path>>(archive_path: P) -> Result<String> {
+    inspect_archive_json_with_progress(archive_path, 0, |_, _| {})
+}
+
+pub fn inspect_archive_json_with_progress<P, F>(
+    archive_path: P,
+    expected_total_bytes: u64,
+    mut progress_cb: F,
+) -> Result<String>
+where
+    P: AsRef<Path>,
+    F: FnMut(u64, u64),
+{
+    let archive_path = archive_path.as_ref();
+    let mut file = open_archive_file(archive_path)?;
+    let file_len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let total_bytes = if file_len > 0 { file_len } else { expected_total_bytes };
+
+    let bytes_counter = Arc::new(AtomicU64::new(0));
+    let counting_reader = CountingReader::new(file, bytes_counter.clone());
+    let mut buf_reader = BufReader::new(counting_reader);
+
+    let buffer = match buf_reader.fill_buf() {
+        Ok(b) => b,
+        Err(e) => return Err(ZoozError::Archive(format!("Failed to read archive magic bytes: {e}"))),
     };
 
-    Ok(format!(
-        "Archive: {}\nFormat: {}\nSize: {:.2} MB",
-        file_name, format_str, file_size_mb
-    ))
+    let is_gzip = buffer.starts_with(&[0x1f, 0x8b]);
+    let is_xz = buffer.len() >= 6 && &buffer[0..6] == &[0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00];
+    let is_zstd = buffer.len() >= 4 && &buffer[0..4] == &[0x28, 0xb5, 0x2f, 0xfd];
+    let is_tar = buffer.len() >= 263 && &buffer[257..262] == b"ustar";
+
+    let file_name = archive_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default()
+        .to_lowercase();
+
+    let format = if is_gzip || file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz") {
+        "tar.gz"
+    } else if is_xz || file_name.ends_with(".tar.xz") || file_name.ends_with(".txz") {
+        "tar.xz"
+    } else if is_zstd || file_name.ends_with(".tar.zst") || file_name.ends_with(".zst") {
+        "tar.zst"
+    } else {
+        "tar"
+    };
+
+    let mut entry_count = 0i32;
+    let mut has_etc_dir = false;
+    let mut has_bin_dir = false;
+    let mut detected_arch: Option<String> = None;
+    let mut top_level_set = std::collections::HashSet::new();
+
+    progress_cb(0, total_bytes);
+
+    let inspect_result = if is_gzip || file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz") {
+        let gz = GzDecoder::new(buf_reader);
+        let ar = Archive::new(gz);
+        process_archive_entries_with_progress(ar, total_bytes, bytes_counter, &mut entry_count, &mut has_etc_dir, &mut has_bin_dir, &mut detected_arch, &mut top_level_set, progress_cb)
+    } else if is_xz || file_name.ends_with(".tar.xz") || file_name.ends_with(".txz") {
+        let xz = XzDecoder::new(buf_reader);
+        let ar = Archive::new(xz);
+        process_archive_entries_with_progress(ar, total_bytes, bytes_counter, &mut entry_count, &mut has_etc_dir, &mut has_bin_dir, &mut detected_arch, &mut top_level_set, progress_cb)
+    } else if is_zstd || file_name.ends_with(".tar.zst") || file_name.ends_with(".zst") {
+        match ZstdDecoder::new(buf_reader) {
+            Ok(zstd) => {
+                let ar = Archive::new(zstd);
+                process_archive_entries_with_progress(ar, total_bytes, bytes_counter, &mut entry_count, &mut has_etc_dir, &mut has_bin_dir, &mut detected_arch, &mut top_level_set, progress_cb)
+            }
+            Err(e) => return Err(ZoozError::Archive(format!("Failed to initialize zstd decoder: {e}"))),
+        }
+    } else {
+        let ar = Archive::new(buf_reader);
+        process_archive_entries_with_progress(ar, total_bytes, bytes_counter, &mut entry_count, &mut has_etc_dir, &mut has_bin_dir, &mut detected_arch, &mut top_level_set, progress_cb)
+    };
+
+    if let Err(e) = inspect_result {
+        crate::ffi::dispatch_diagnostic_log("WARN", "Archive", &format!("Archive entry iteration warning: {e}"));
+    }
+
+    let mut top_level_entries: Vec<String> = top_level_set.into_iter().collect();
+    top_level_entries.sort();
+
+    let res = ArchiveInspectionResult {
+        format: format.to_string(),
+        entry_count,
+        has_etc_dir,
+        has_bin_dir,
+        detected_arch,
+        top_level_entries,
+    };
+
+    Ok(serde_json::to_string(&res)?)
 }
+
+const ROOTFS_TOP_DIRS: &[&str] = &[
+    "bin", "boot", "dev", "etc", "home", "lib", "lib32", "lib64",
+    "mnt", "opt", "proc", "root", "run", "sbin", "srv", "sys", "tmp", "usr", "var"
+];
+
+fn is_bin_or_lib(path: &str) -> bool {
+    path.starts_with("bin/")
+        || path.starts_with("usr/bin/")
+        || path.starts_with("sbin/")
+        || path.starts_with("usr/sbin/")
+        || path.starts_with("lib/")
+        || path.starts_with("usr/lib/")
+}
+
+fn process_archive_entries_with_progress<R: Read, F>(
+    mut ar: Archive<R>,
+    total_bytes: u64,
+    bytes_counter: Arc<AtomicU64>,
+    entry_count: &mut i32,
+    has_etc_dir: &mut bool,
+    has_bin_dir: &mut bool,
+    detected_arch: &mut Option<String>,
+    top_level_set: &mut std::collections::HashSet<String>,
+    mut progress_cb: F,
+) -> std::result::Result<(), std::io::Error>
+where
+    F: FnMut(u64, u64),
+{
+    ar.set_ignore_zeros(true);
+    let entries = ar.entries()?;
+    let mut last_reported = 0u64;
+
+    for entry_res in entries {
+        let current_read = bytes_counter.load(Ordering::Relaxed);
+        if current_read >= last_reported + 256 * 1024 || *entry_count % 200 == 0 {
+            last_reported = current_read;
+            progress_cb(current_read, total_bytes);
+        }
+
+        let mut entry = match entry_res {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+        *entry_count += 1;
+
+        let path = match entry.path() {
+            Ok(p) => p.to_string_lossy().into_owned(),
+            Err(_) => continue,
+        };
+
+        let mut p_clean = path;
+        while p_clean.starts_with("./") || p_clean.starts_with('/') {
+            if p_clean.starts_with("./") {
+                p_clean = p_clean[2..].to_string();
+            } else {
+                p_clean = p_clean[1..].to_string();
+            }
+        }
+        p_clean = p_clean.trim_end_matches('/').to_string();
+        if p_clean.is_empty() {
+            continue;
+        }
+
+        let top_segment = p_clean.split('/').next().unwrap_or(&p_clean).to_string();
+        top_level_set.insert(top_segment.clone());
+
+        let candidate_paths = if !ROOTFS_TOP_DIRS.contains(&top_segment.as_str()) && p_clean.contains('/') {
+            if let Some((_, rest)) = p_clean.split_once('/') {
+                vec![p_clean.clone(), rest.to_string()]
+            } else {
+                vec![p_clean.clone()]
+            }
+        } else {
+            vec![p_clean.clone()]
+        };
+
+        for cp in candidate_paths {
+            if cp == "etc" || cp.starts_with("etc/") {
+                *has_etc_dir = true;
+            }
+            if cp == "bin" || cp.starts_with("bin/") || cp == "usr/bin" || cp.starts_with("usr/bin/") {
+                *has_bin_dir = true;
+            }
+
+            if detected_arch.is_none() && entry.header().entry_type().is_file() {
+                if is_bin_or_lib(&cp) {
+                    if let Some(arch) = inspect_elf_from_reader(&mut entry) {
+                        *detected_arch = Some(arch);
+                    }
+                }
+            }
+        }
+
+        let bytes_read = bytes_counter.load(Ordering::Relaxed);
+        if (*has_etc_dir && *has_bin_dir && detected_arch.is_some())
+            || *entry_count >= 3000
+            || bytes_read >= 64 * 1024 * 1024
+        {
+            break;
+        }
+    }
+
+    progress_cb(total_bytes, total_bytes);
+    Ok(())
+}
+

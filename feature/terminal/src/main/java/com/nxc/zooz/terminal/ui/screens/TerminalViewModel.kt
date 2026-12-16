@@ -9,7 +9,6 @@ import com.nxc.zooz.container.repository.ConfigRepository
 import com.nxc.zooz.container.repository.RootfsRepository
 import com.nxc.zooz.core.coroutine.DispatcherProvider
 import com.nxc.zooz.core.result.AppResult
-import com.nxc.zooz.data.nativebridge.AnsiViewportParser
 import com.nxc.zooz.data.nativebridge.NativeEvents
 import com.nxc.zooz.data.nativebridge.NativeSessionEvent
 import com.nxc.zooz.data.nativebridge.RowState
@@ -207,7 +206,7 @@ class TerminalViewModel(
                     ?: sessionList.firstOrNull()?.sessionId
                 val activeSession = sessionList.find { it.sessionId == resolvedActiveId }
                 val activeViewport = if (activeSession != null) {
-                    val parsed = AnsiViewportParser.parseToViewport(
+                    val parsed = TerminalViewportState.parseFromAnsi(
                         rawText = activeSession.outputText,
                         cols = lastCols,
                         rows = lastRows
@@ -261,7 +260,7 @@ class TerminalViewModel(
             )) {
                 is AppResult.Success -> {
                     val sId = res.data.sessionId
-                    val initialViewport = AnsiViewportParser.parseToViewport(
+                    val initialViewport = TerminalViewportState.parseFromAnsi(
                         rawText = res.data.outputText,
                         cols = lastCols,
                         rows = lastRows

@@ -1,6 +1,6 @@
 package com.nxc.zooz.data.nativebridge
 
-import com.nxc.zooz.core.logging.ZoozLogger
+import android.util.Log
 
 object NativeBridgeLoader {
     private const val TAG = "NativeBridgeLoader"
@@ -34,17 +34,17 @@ object NativeBridgeLoader {
             System.loadLibrary("zooz_backend")
             isNativeReady = true
             nativeLoadError = null
-            ZoozLogger.i(TAG, "Native library 'zooz_backend' loaded successfully.")
+            Log.i(TAG, "Native library 'zooz_backend' loaded successfully.")
             true
         } catch (e: UnsatisfiedLinkError) {
             isNativeReady = false
             nativeLoadError = e
-            ZoozLogger.e(TAG, "UnsatisfiedLinkError loading 'zooz_backend': ${e.message}", e)
+            Log.e(TAG, "UnsatisfiedLinkError loading 'zooz_backend': ${e.message}", e)
             false
         } catch (e: Exception) {
             isNativeReady = false
             nativeLoadError = e
-            ZoozLogger.e(TAG, "Error loading 'zooz_backend': ${e.message}", e)
+            Log.e(TAG, "Error loading 'zooz_backend': ${e.message}", e)
             false
         }
     }

@@ -8,4 +8,3 @@ resolver = "2"
 lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
-# panic = "abort"

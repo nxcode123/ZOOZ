@@ -568,3 +568,14 @@ fn ansi_256_color(idx: u8) -> u32 {
     let steps = [0u8, 95, 135, 175, 215, 255];
     rgb_to_argb(steps[r_idx as usize], steps[g_idx as usize], steps[b_idx as usize])
 }
+
+pub fn parse_ansi_to_viewport(raw_text: &str, cols: usize, rows: usize) -> TerminalViewportState {
+    let mut grid = TerminalGrid::new(cols, rows);
+    let mut handler = crate::terminal::ansi::AnsiHandler::new(&mut grid);
+    let mut vte_parser = vte::Parser::new();
+    for byte in raw_text.as_bytes() {
+        vte_parser.advance(&mut handler, *byte);
+    }
+    grid.export_viewport_snapshot()
+}
+

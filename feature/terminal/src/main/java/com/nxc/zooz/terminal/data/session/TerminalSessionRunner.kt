@@ -32,6 +32,7 @@ class TerminalSessionRunner(
 
     companion object {
         private val ansiRegex = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]")
+        private const val MAX_OUTPUT_CHARS = 300_000
     }
 
     private val lock = Any()
@@ -144,7 +145,8 @@ class TerminalSessionRunner(
                 if (n > 0) {
                     val chunk = String(buffer, 0, n, StandardCharsets.UTF_8)
                     updateState { state ->
-                        state.copy(outputText = state.outputText + chunk)
+                        val newOutput = appendOutputText(state.outputText, chunk)
+                        state.copy(outputText = newOutput)
                     }
                     val lines = chunk.split("\r\n", "\n", "\r")
                     for (line in lines) {
@@ -169,10 +171,7 @@ class TerminalSessionRunner(
             while (!isClosing.get() && pid > 0) {
                 val waitRes = ptyBridge.waitForChild(pid, nonBlocking = true)
                 if (waitRes.hasExited) {
-                    if (masterFd >= 0) {
-                        ptyBridge.closeFd(masterFd)
-                        masterFd = -1
-                    }
+                    closeMasterFdSafely()
                     val exitCode = waitRes.exitCode
                     val statusCode = waitRes.statusCode
                     val isKilled = exitCode == 137 || statusCode == 9
@@ -236,10 +235,7 @@ class TerminalSessionRunner(
         if (pid > 0) {
             ptyBridge.kill(pid, if (force) NativePtyBridge.SIGKILL else NativePtyBridge.SIGTERM)
         }
-        if (masterFd >= 0) {
-            ptyBridge.closeFd(masterFd)
-            masterFd = -1
-        }
+        closeMasterFdSafely()
         pid = -1
         updateState {
             it.copy(
@@ -254,6 +250,26 @@ class TerminalSessionRunner(
     }
 
     fun getPid(): Int = pid
+
+    private fun closeMasterFdSafely() {
+        val fdToClose = synchronized(lock) {
+            val fd = masterFd
+            masterFd = -1
+            fd
+        }
+        if (fdToClose >= 0) {
+            runCatching { ptyBridge.closeFd(fdToClose) }
+        }
+    }
+
+    private fun appendOutputText(current: String, chunk: String): String {
+        val combined = current + chunk
+        return if (combined.length > MAX_OUTPUT_CHARS) {
+            combined.takeLast(MAX_OUTPUT_CHARS)
+        } else {
+            combined
+        }
+    }
 
     private fun updateState(transform: (TerminalSessionState) -> TerminalSessionState): TerminalSessionState {
         val updated = synchronized(lock) {

@@ -1,5 +1,9 @@
 package com.nxc.zooz.terminal.ui.components.bars
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -7,6 +11,7 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Keyboard
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SelectAll
@@ -16,8 +21,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -35,6 +42,8 @@ fun TerminalMoreAction(
     onOpenEditor: () -> Unit = {},
     onOpenBrowser: () -> Unit = {},
     onSelectText: () -> Unit,
+    showExtraKeys: Boolean,
+    onToggleExtraKeys: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     DropdownMenu(
@@ -77,6 +86,27 @@ fun TerminalMoreAction(
             onClick = {
                 onDismissRequest()
                 onClearOutput()
+            }
+        )
+
+        DropdownMenuItem(
+            text = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Tombol Ekstra (Extra Keys)", color = Color(0xFFF8F8F2))
+                    Switch(
+                        checked = showExtraKeys,
+                        onCheckedChange = null,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+            },
+            leadingIcon = { Icon(Icons.Rounded.Keyboard, contentDescription = null, tint = Color(0xFF50FA7B)) },
+            onClick = {
+                onToggleExtraKeys()
             }
         )
 

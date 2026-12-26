@@ -506,10 +506,15 @@ class BrowserDownloadHandler(
             downloadId: String,
             targetDirPath: String?
         ) {
-            val targetParam = if (targetDirPath != null) "'$targetDirPath'" else "null"
+            val quotedBlobUrl = org.json.JSONObject.quote(blobUrl)
+            val quotedMimeType = if (!mimeType.isNullOrBlank()) org.json.JSONObject.quote(mimeType) else "null"
+            val quotedFilename = org.json.JSONObject.quote(filename)
+            val quotedDownloadId = org.json.JSONObject.quote(downloadId)
+            val quotedTargetDir = if (!targetDirPath.isNullOrBlank()) org.json.JSONObject.quote(targetDirPath) else "null"
+
             val js = """
                 (function() {
-                    fetch('$blobUrl')
+                    fetch($quotedBlobUrl)
                         .then(r => r.blob())
                         .then(blob => {
                             var reader = new FileReader();
@@ -517,10 +522,10 @@ class BrowserDownloadHandler(
                                 if (window.ZoozBlobBridge) {
                                     window.ZoozBlobBridge.processDataUrl(
                                         reader.result,
-                                        blob.type || '$mimeType',
-                                        '$filename',
-                                        '$downloadId',
-                                        $targetParam
+                                        blob.type || $quotedMimeType,
+                                        $quotedFilename,
+                                        $quotedDownloadId,
+                                        $quotedTargetDir
                                     );
                                 }
                             };

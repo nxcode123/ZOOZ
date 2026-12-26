@@ -100,7 +100,7 @@ class GuiServerManager(
                 mode = mode,
                 desktopEnv = de,
                 statusMsg = "Memulai Xvnc & ${de.label}...",
-                logs = logList.toList()
+                logs = getLogs()
             ))
 
             try {
@@ -226,14 +226,14 @@ class GuiServerManager(
                             vncPort = 5901,
                             webPort = 6080,
                             statusMsg = "Desktop ${de.label} Aktif (Port $targetPort)",
-                            logs = logList.toList()
+                            logs = getLogs()
                         ))
                         if (guiConfig.soundEnabled) {
                             addLog("Memulai pemutar audio Android (Port PCM: ${guiConfig.audioPcmPort})...")
                             guiAudioPlayer.start(port = guiConfig.audioPcmPort)
                         }
                     } else if (_state.value is GuiServerState.Starting && _state.value.containerId == containerId) {
-                        val lastErr = logList.lastOrNull() ?: "Timeout menunggu port $targetPort"
+                        val lastErr = getLogs().lastOrNull() ?: "Timeout menunggu port $targetPort"
                         addLog("Error: Server GUI gagal merespons pada port $targetPort")
                         updateState(GuiServerState.Error(
                             containerId = containerId,
@@ -243,7 +243,7 @@ class GuiServerManager(
                             vncPort = 5901,
                             webPort = 6080,
                             errorMessage = lastErr,
-                            logs = logList.toList()
+                            logs = getLogs()
                         ))
                         runCatching { process.destroyForcibly() }
                     }
@@ -256,11 +256,12 @@ class GuiServerManager(
                     if (!l.isNullOrBlank()) {
                         addLog(l)
                         val cur = _state.value
+                        val currentLogs = getLogs()
                         updateState(when (cur) {
-                            is GuiServerState.Starting -> cur.copy(logs = logList.toList())
-                            is GuiServerState.Running -> cur.copy(logs = logList.toList())
-                            is GuiServerState.Error -> cur.copy(logs = logList.toList())
-                            is GuiServerState.Idle -> cur.copy(logs = logList.toList())
+                            is GuiServerState.Starting -> cur.copy(logs = currentLogs)
+                            is GuiServerState.Running -> cur.copy(logs = currentLogs)
+                            is GuiServerState.Error -> cur.copy(logs = currentLogs)
+                            is GuiServerState.Idle -> cur.copy(logs = currentLogs)
                         })
                     }
                 }
@@ -268,7 +269,7 @@ class GuiServerManager(
                 val exitCode = process.waitFor()
                 addLog("Proses GUI keluar dengan kode: $exitCode")
                 if (exitCode != 0 && (_state.value is GuiServerState.Running || _state.value is GuiServerState.Starting)) {
-                    val lastErr = logList.lastOrNull() ?: "Proses GUI keluar dengan kode $exitCode"
+                    val lastErr = getLogs().lastOrNull() ?: "Proses GUI keluar dengan kode $exitCode"
                     updateState(GuiServerState.Error(
                         containerId = containerId,
                         containerName = container.name,
@@ -277,7 +278,7 @@ class GuiServerManager(
                         vncPort = 5901,
                         webPort = 6080,
                         errorMessage = lastErr,
-                        logs = logList.toList()
+                        logs = getLogs()
                     ))
                 }
             } catch (e: Exception) {
@@ -288,7 +289,7 @@ class GuiServerManager(
                     mode = mode,
                     desktopEnv = de,
                     errorMessage = e.localizedMessage ?: "Unknown error",
-                    logs = logList.toList()
+                    logs = getLogs()
                 ))
             } finally {
                 prootProcess = null
@@ -435,8 +436,14 @@ class GuiServerManager(
             desktopEnv = currentState.desktopEnv,
             vncPort = currentState.vncPort,
             webPort = currentState.webPort,
-            logs = logList.toList()
+            logs = getLogs()
         ))
+    }
+
+    private fun getLogs(): List<String> {
+        return synchronized(logList) {
+            logList.toList()
+        }
     }
 
     private fun addLog(msg: String) {

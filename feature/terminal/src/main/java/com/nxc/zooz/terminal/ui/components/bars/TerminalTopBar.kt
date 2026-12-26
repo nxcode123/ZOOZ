@@ -7,9 +7,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Tab
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -53,7 +53,6 @@ private fun formatSessionTitle(session: TerminalSessionState?): FormattedSession
     return FormattedSessionTitle(title = titleText, badge = badgeText)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TerminalTopBar(
     activeSession: TerminalSessionState?,
@@ -74,104 +73,183 @@ fun TerminalTopBar(
     onOpenEditor: () -> Unit,
     onOpenBrowser: () -> Unit,
     onSelectText: () -> Unit,
+    showExtraKeys: Boolean,
+    onToggleExtraKeys: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val formattedTitle = remember(activeSession?.title, activeSession?.sessionId) {
         formatSessionTitle(activeSession)
     }
 
-    TopAppBar(
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = TopBarStartColor,
-            scrolledContainerColor = TopBarEndColor,
-            titleContentColor = MaterialTheme.colorScheme.onSurface
-        ),
-        modifier = modifier.background(
-            Brush.horizontalGradient(listOf(TopBarStartColor, TopBarEndColor))
-        ),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali")
-            }
-        },
-        title = {
+    Surface(
+        color = Color.Transparent,
+        modifier = modifier
+            .fillMaxWidth()
+            .background(Brush.horizontalGradient(listOf(TopBarStartColor, TopBarEndColor)))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+        ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = formattedTitle.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+                // Back button
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Kembali",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
 
-                if (!formattedTitle.badge.isNullOrEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                    ) {
-                        Text(
-                            text = formattedTitle.badge,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Medium
-                            ),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                Spacer(modifier = Modifier.width(4.dp))
+
+                // Title & Session Badge
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = formattedTitle.title,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
+                    if (!formattedTitle.badge.isNullOrEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ) {
+                            Text(
+                                text = formattedTitle.badge,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Medium
+                                ),
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    if (isDataTransferring) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF00E5CC))
                         )
                     }
                 }
 
-                if (isDataTransferring) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF00E5CC))
-                    )
-                }
-            }
-        },
-        actions = {
-            IconButton(onClick = onToggleSearch) {
-                Icon(Icons.Default.Search, contentDescription = "Cari di Output")
-            }
-            IconButton(onClick = onOpenSessionManager) {
-                BadgedBox(
-                    badge = {
-                        if (sessionCount > 1) {
-                            Badge { Text("$sessionCount") }
+                // 4 Action Buttons Grouped in Row with spacedBy(2.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Search
+                    IconButton(
+                        onClick = onToggleSearch,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Cari di Output",
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    // Folder (Session Manager)
+                    IconButton(
+                        onClick = onOpenSessionManager,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (sessionCount > 1) {
+                                    Badge { Text("$sessionCount") }
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Folder,
+                                contentDescription = "Manajer Sesi",
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
                         }
                     }
-                ) {
-                    Icon(Icons.Default.Tab, contentDescription = "Manajer Sesi")
+
+                    // Add (New Session)
+                    IconButton(
+                        onClick = onNewSession,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Sesi Baru",
+                            modifier = Modifier.size(20.dp),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    // MoreVert (Options menu)
+                    Box {
+                        IconButton(
+                            onClick = { onToggleMoreAction(true) },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Menu Opsi",
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        TerminalMoreAction(
+                            expanded = isMoreActionExpanded,
+                            onDismissRequest = { onToggleMoreAction(false) },
+                            onClearOutput = onClearOutput,
+                            onCopyOutput = onCopyOutput,
+                            onExportLogs = onExportLogs,
+                            onResetSession = onResetSession,
+                            onOpenQuickSettings = onOpenQuickSettings,
+                            onOpenSettings = onOpenSettings,
+                            onOpenEditor = onOpenEditor,
+                            onOpenBrowser = onOpenBrowser,
+                            onSelectText = onSelectText,
+                            showExtraKeys = showExtraKeys,
+                            onToggleExtraKeys = onToggleExtraKeys
+                        )
+                    }
                 }
             }
-            IconButton(onClick = onNewSession) {
-                Icon(Icons.Default.Add, contentDescription = "Sesi Baru")
-            }
-            Box {
-                IconButton(onClick = { onToggleMoreAction(true) }) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Menu Opsi")
-                }
-                TerminalMoreAction(
-                    expanded = isMoreActionExpanded,
-                    onDismissRequest = { onToggleMoreAction(false) },
-                    onClearOutput = onClearOutput,
-                    onCopyOutput = onCopyOutput,
-                    onExportLogs = onExportLogs,
-                    onResetSession = onResetSession,
-                    onOpenQuickSettings = onOpenQuickSettings,
-                    onOpenSettings = onOpenSettings,
-                    onOpenEditor = onOpenEditor,
-                    onOpenBrowser = onOpenBrowser,
-                    onSelectText = onSelectText
-                )
-            }
+
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+            )
         }
-    )
+    }
 }

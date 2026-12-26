@@ -28,7 +28,7 @@ data class TerminalUiState(
     val searchQuery: String = "",
     val searchMatchIndex: Int = 0,
     val searchTotalMatches: Int = 0,
-    val isExtraKeysVisible: Boolean = true,
+    val showExtraKeys: Boolean = true,
     val isCommandBarVisible: Boolean = true,
     val isSessionManagerSheetOpen: Boolean = false,
     val isQuickSettingsSheetOpen: Boolean = false,
@@ -40,6 +40,9 @@ data class TerminalUiState(
     val isDataTransferring: Boolean = false,
     val ramUsageText: String = "-- MB"
 ) {
+    val isExtraKeysVisible: Boolean
+        get() = showExtraKeys
+
     val activeSession: TerminalSessionState?
         get() = sessions.find { it.sessionId == activeSessionId }
 }

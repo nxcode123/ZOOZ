@@ -2,6 +2,7 @@ package com.nxc.zooz.terminal.ui.components.viewport
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -52,10 +53,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.nxc.zooz.core.theme.TerminalCursorColor
 import com.nxc.zooz.data.nativebridge.TerminalViewportState
 import com.nxc.zooz.terminal.ui.components.input.TerminalInputField
@@ -106,8 +106,6 @@ fun TerminalViewport(
         prevTotalLines = totalLines
     }
 
-    val initialBuffer = remember { TextFieldValue(" ", selection = TextRange(1)) }
-    var inputBuffer by remember { mutableStateOf(initialBuffer) }
     val focusRequester = remember { FocusRequester() }
 
     LaunchedEffect(Unit) {
@@ -145,6 +143,17 @@ fun TerminalViewport(
     val latestIsSelecting by rememberUpdatedState(selectionStart != null)
     val latestSelectionStart by rememberUpdatedState(selectionStart)
 
+    val clearSelection = remember(onSelectionChanged) {
+        {
+            onSelectionChanged(null, null)
+        }
+    }
+
+    val hasActiveSelection = selectionStart != null || selectionEnd != null
+    BackHandler(enabled = hasActiveSelection) {
+        clearSelection()
+    }
+
     Box(
         modifier = modifier
             .background(Color(0xFF07090D))
@@ -171,9 +180,7 @@ fun TerminalViewport(
                 onStartSelection = { cell ->
                     onSelectionChanged(cell, cell)
                 },
-                onClearSelection = {
-                    onSelectionChanged(null, null)
-                },
+                onClearSelection = clearSelection,
                 onUpdateSelectionEnd = { end ->
                     onSelectionChanged(latestSelectionStart ?: end, end)
                 },
@@ -198,10 +205,6 @@ fun TerminalViewport(
             )
     ) {
         TerminalInputField(
-            inputBuffer = inputBuffer,
-            onBufferChange = { newValue ->
-                inputBuffer = newValue
-            },
             focusRequester = focusRequester,
             onSendInput = { input ->
                 scrollOffsetLines = 0
@@ -238,7 +241,7 @@ fun TerminalViewport(
                     clipboardManager.setText(AnnotatedString(text))
                     onShowSnackbar("Teks berhasil disalin ke clipboard.")
                 }
-                onSelectionChanged(null, null)
+                clearSelection()
             },
             onPaste = {
                 val clipText = clipboardManager.getText()?.text
@@ -246,7 +249,7 @@ fun TerminalViewport(
                     scrollOffsetLines = 0
                     onSendInput(clipText)
                 }
-                onSelectionChanged(null, null)
+                clearSelection()
             },
             onSelectAll = {
                 val rows = viewportState?.rows ?: 24
@@ -259,10 +262,10 @@ fun TerminalViewport(
                 val eLine = (sLine + rows - 1).coerceAtMost((tLines - 1).coerceAtLeast(0))
                 onSelectionChanged(TerminalPos(sLine, 0), TerminalPos(eLine, cols - 1))
             },
-            onClose = {
-                onSelectionChanged(null, null)
-            },
-            modifier = Modifier.align(Alignment.TopCenter)
+            onClose = clearSelection,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(10f)
         )
 
         AnimatedVisibility(

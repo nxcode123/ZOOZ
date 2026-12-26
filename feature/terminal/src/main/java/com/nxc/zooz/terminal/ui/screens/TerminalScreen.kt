@@ -4,6 +4,7 @@ import android.app.Activity
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -88,6 +89,13 @@ fun TerminalScreen(
     var selectionStart by remember { mutableStateOf<TerminalPos?>(null) }
     var selectionEnd by remember { mutableStateOf<TerminalPos?>(null) }
 
+    val clearSelection = remember {
+        {
+            selectionStart = null
+            selectionEnd = null
+        }
+    }
+
     DisposableEffect(uiState.keepScreenOn) {
         val window = (context as? Activity)?.window
         if (uiState.keepScreenOn) {
@@ -126,9 +134,8 @@ fun TerminalScreen(
     }
 
     BackHandler {
-        if (selectionStart != null) {
-            selectionStart = null
-            selectionEnd = null
+        if (selectionStart != null || selectionEnd != null) {
+            clearSelection()
         } else if (uiState.isSearchActive) {
             viewModel.toggleSearch()
         } else if (uiState.isSessionManagerSheetOpen) {
@@ -221,7 +228,9 @@ fun TerminalScreen(
                             selectionStart = TerminalPos(bottomStart, 0)
                             selectionEnd = TerminalPos(bottomStart + min(3, rows - 1), min(cols - 1, 20))
                         }
-                    }
+                    },
+                    showExtraKeys = uiState.showExtraKeys,
+                    onToggleExtraKeys = { viewModel.toggleExtraKeys() }
                 )
 
                 AnimatedVisibility(
@@ -247,7 +256,11 @@ fun TerminalScreen(
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.ime)
             ) {
-                if (uiState.isExtraKeysVisible) {
+                AnimatedVisibility(
+                    visible = uiState.showExtraKeys,
+                    enter = expandVertically(tween(180)) + fadeIn(tween(150)),
+                    exit = shrinkVertically(tween(180)) + fadeOut(tween(150))
+                ) {
                     TerminalExtraKeysBar(
                         ctrlActive = uiState.ctrlActive,
                         altActive = uiState.altActive,

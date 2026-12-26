@@ -251,7 +251,9 @@ class ZoozDocumentsProvider : DocumentsProvider() {
         val target = if (relPath.isEmpty()) rootfsCanonical else File(rootfsCanonical, relPath)
 
         val targetCanonical = runCatching { target.canonicalFile }.getOrElse { target }
-        if (!targetCanonical.absolutePath.startsWith(rootfsCanonical.absolutePath)) {
+        val rootPath = rootfsCanonical.absolutePath
+        val targetPath = targetCanonical.absolutePath
+        if (targetCanonical != rootfsCanonical && !targetPath.startsWith(rootPath + File.separator)) {
             throw SecurityException("Akses path traversal diblokir: $documentId")
         }
 

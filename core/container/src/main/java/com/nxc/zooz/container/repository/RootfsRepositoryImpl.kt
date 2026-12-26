@@ -670,7 +670,7 @@ class RootfsRepositoryImpl(
         runCatching {
             java.nio.file.Files.walkFileTree(
                 rootPath,
-                setOf(java.nio.file.FileVisitOption.FOLLOW_LINKS),
+                emptySet(),
                 Integer.MAX_VALUE,
                 object : java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
                     override fun preVisitDirectory(dir: java.nio.file.Path, attrs: java.nio.file.attribute.BasicFileAttributes): java.nio.file.FileVisitResult {

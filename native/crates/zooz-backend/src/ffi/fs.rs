@@ -113,7 +113,10 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativeFsBridge_native
             expected_bytes,
             progress_fn,
         ) {
-            Ok(_) => std::ptr::null_mut(),
+            Ok(_) => {
+                let _ = crate::rootfs::install::post_install_configure(std::path::Path::new(&dest_str));
+                std::ptr::null_mut()
+            }
             Err(e) => {
                 let err_msg = format!("extract_rootfs_archive failed: {e}");
                 crate::ffi::dispatch_diagnostic_log(
@@ -287,3 +290,36 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativeInspectorBridge
     }));
     res.unwrap_or(std::ptr::null_mut())
 }
+
+#[no_mangle]
+pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativeFsBridge_nativeAuditRootfs(
+    mut env: JNIEnv,
+    _instance: JObject,
+    rootfs_dir: JString,
+) -> jstring {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let dir_str: String = match env.get_string(&rootfs_dir) {
+            Ok(s) => s.into(),
+            Err(_) => return std::ptr::null_mut(),
+        };
+        match crate::rootfs::audit::audit_system(&dir_str) {
+            Ok(report) => {
+                if let Ok(json_str) = serde_json::to_string(&report) {
+                    if let Ok(jstr) = env.new_string(json_str) {
+                        return jstr.into_raw();
+                    }
+                }
+            }
+            Err(e) => {
+                crate::ffi::dispatch_diagnostic_log(
+                    "ERROR",
+                    "NativeFsBridge",
+                    &format!("nativeAuditRootfs failed: {e}"),
+                );
+            }
+        }
+        std::ptr::null_mut()
+    }));
+    res.unwrap_or(std::ptr::null_mut())
+}
+

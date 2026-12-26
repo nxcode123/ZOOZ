@@ -42,6 +42,11 @@ gradle-app.setting
 .kotlinc/
 build/
 **/build/
+release/
+debug/
+outputs/
+mapping.txt
+output-metadata.json
 .cxx/
 **/cxx/
 .externalNativeBuild/
@@ -71,6 +76,7 @@ native/target/
 .cargo/registry/
 .cargo/git/
 **/libzooz_backend.so
+rustup-init.exe
 
 # Large Archives & Rootfs Test Files
 *.tar.gz

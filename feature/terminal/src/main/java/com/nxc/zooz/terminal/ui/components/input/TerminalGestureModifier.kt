@@ -40,6 +40,7 @@ fun Modifier.terminalGestures(
     val updatedScrollOffsetProducer by rememberUpdatedState(scrollOffsetProducer)
     val updatedIsSelectingProducer by rememberUpdatedState(isSelectingProducer)
     val updatedOnStartSelection by rememberUpdatedState(onStartSelection)
+    val updatedOnClearSelection by rememberUpdatedState(onClearSelection)
     val updatedOnUpdateSelectionEnd by rememberUpdatedState(onUpdateSelectionEnd)
     val updatedOnDetectUrl by rememberUpdatedState(onDetectUrl)
     val updatedOnOpenUrl by rememberUpdatedState(onOpenUrl)
@@ -58,6 +59,7 @@ fun Modifier.terminalGestures(
                 var isDragged = false
                 var dragAccumulatorY = 0f
                 var longPressTriggered = false
+                var anyPointerConsumedByChild = down.isConsumed
 
                 val touchSlop = 8f * updatedDensity.density
 
@@ -95,13 +97,17 @@ fun Modifier.terminalGestures(
                 try {
                     while (true) {
                         val event = awaitPointerEvent()
+                        if (event.changes.any { it.isConsumed }) {
+                            anyPointerConsumedByChild = true
+                        }
+
                         val pressedPointers = event.changes.filter { !it.isConsumed && it.pressed }
                         if (pressedPointers.isEmpty()) {
                             longPressJob?.cancel()
-                            if (!isDragged && !longPressTriggered) {
+                            if (!isDragged && !longPressTriggered && !anyPointerConsumedByChild) {
                                 val pos = posFromOffset(downPosition)
                                 if (initialIsSelecting) {
-                                    updatedOnUpdateSelectionEnd(pos)
+                                    updatedOnClearSelection()
                                 } else {
                                     val tappedUrl = updatedOnDetectUrl(pos.row - startLineIndex, pos.col)
                                     if (tappedUrl != null) {
@@ -139,7 +145,7 @@ fun Modifier.terminalGestures(
                             val distance = moveDelta.getDistance()
 
                             val selectingNow = updatedIsSelectingProducer()
-                            if (selectingNow) {
+                            if (selectingNow && !anyPointerConsumedByChild) {
                                 if (distance > touchSlop) {
                                     isDragged = true
                                 }

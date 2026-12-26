@@ -11,8 +11,8 @@ android {
         applicationId = "com.nxc.zooz"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.10.7"
+        versionCode = 16
+        versionName = "0.10.13"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

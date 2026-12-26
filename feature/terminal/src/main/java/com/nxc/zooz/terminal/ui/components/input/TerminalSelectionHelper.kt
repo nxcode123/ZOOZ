@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.nxc.zooz.core.theme.TerminalCursorColor
 import com.nxc.zooz.data.nativebridge.TerminalViewportState
 import kotlin.math.max
@@ -98,7 +99,7 @@ fun TerminalSelectionToolbar(
         visible = visible,
         enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
         exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut(),
-        modifier = modifier
+        modifier = modifier.zIndex(10f)
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = Color(0xFF161C26)),
@@ -143,13 +144,13 @@ fun TerminalSelectionToolbar(
 
                 IconButton(
                     onClick = onClose,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(40.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Batal",
-                        tint = Color.White.copy(alpha = 0.7f),
-                        modifier = Modifier.size(18.dp)
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }

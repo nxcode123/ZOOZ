@@ -32,10 +32,12 @@ object StorageSpaceChecker {
     }
 
     fun formatBytes(bytes: Long): String {
+        if (bytes <= 0) return "0 B"
         if (bytes < 1024) return "$bytes B"
-        val exp = (Math.log(bytes.toDouble()) / Math.log(1024.0)).toInt()
-        val pre = "KMGTPE"[exp - 1]
-        val value = bytes / Math.pow(1024.0, exp.toDouble())
+        val exp = (Math.log(bytes.toDouble()) / Math.log(1024.0)).toInt().coerceAtLeast(1)
+        val index = (exp - 1).coerceIn(0, 5)
+        val pre = "KMGTPE"[index]
+        val value = bytes / Math.pow(1024.0, (index + 1).toDouble())
         return String.format(Locale.US, "%.2f %cB", value, pre)
     }
 }

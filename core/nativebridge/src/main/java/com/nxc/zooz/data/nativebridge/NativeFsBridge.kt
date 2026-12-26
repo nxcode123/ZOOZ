@@ -33,6 +33,8 @@ class NativeFsBridge {
         callback: NativeProgressCallback?
     ): Boolean
 
+    external fun nativeAuditRootfs(rootfsDir: String): String?
+
     fun deleteTree(path: String): Boolean {
         if (!isNativeReady) return false
         return try {
@@ -92,6 +94,15 @@ class NativeFsBridge {
         }
     }
 
+    fun auditRootfs(rootfsDir: String): String? {
+        if (!isNativeReady) return null
+        return try {
+            nativeAuditRootfs(rootfsDir)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
     companion object {
         private val instance = NativeFsBridge()
 
@@ -110,5 +121,7 @@ class NativeFsBridge {
             outputArchivePath: String,
             callback: NativeProgressCallback? = null
         ): Boolean = instance.createBackup(sourceDir, outputArchivePath, callback)
+
+        fun auditRootfs(rootfsDir: String): String? = instance.auditRootfs(rootfsDir)
     }
 }

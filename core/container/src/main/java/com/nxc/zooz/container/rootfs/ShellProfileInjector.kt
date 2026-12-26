@@ -57,6 +57,32 @@ class ShellProfileInjector {
                 val separator = if (etcExisting.isEmpty() || etcExisting.endsWith("\n")) "" else "\n"
                 etcProfile.writeText(etcExisting + separator + etcSnippet)
             }
+
+            // Tulis /etc/profile.d/zooz-path.sh agar PATH lengkap dimuat oleh SEMUA user,
+            // termasuk user baru dan shell non-login, tanpa perlu konfigurasi manual
+            val profileDDir = File(etcDir, "profile.d").apply { mkdirs() }
+            val zoozPathScript = File(profileDDir, "zooz-path.sh")
+            val zoozPathContent = buildString {
+                appendLine("#!/bin/sh")
+                appendLine("# Ditulis otomatis oleh ZOOZ — jangan diedit manual")
+                appendLine("export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\${PATH:+:\$PATH}")
+                appendLine("export TERM=\${TERM:-xterm-256color}")
+                appendLine("export LANG=\${LANG:-C.UTF-8}")
+            }
+            if (!zoozPathScript.exists() || !zoozPathScript.readText().contains("ZOOZ")) {
+                zoozPathScript.writeText(zoozPathContent)
+                zoozPathScript.setReadable(true, false)
+                zoozPathScript.setExecutable(true, false)
+            }
+
+            // Pastikan /etc/profile membaca profile.d jika belum ada mekanismenya
+            val etcProfileAfter = File(etcDir, "profile")
+            val etcProfileText = etcProfileAfter.readText()
+            val profileDLoader = "for f in /etc/profile.d/*.sh; do [ -r \"\$f\" ] && . \"\$f\"; done"
+            if (!etcProfileText.contains("profile.d")) {
+                val separator2 = if (etcProfileText.endsWith("\n")) "" else "\n"
+                etcProfileAfter.appendText("$separator2$profileDLoader\n")
+            }
         }.fold(
             onSuccess = { AppResult.Success(Unit) },
             onFailure = { ex ->

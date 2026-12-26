@@ -49,11 +49,6 @@ tasks.register("buildRustBackend") {
         jniArm64Dir.asFile.mkdirs()
         jniArmv7Dir.asFile.mkdirs()
 
-        if (arm64Jni.exists() && armv7Jni.exists()) {
-            println("jniLibs already contains libzooz_backend.so binaries.")
-            return@doLast
-        }
-
         fun findSo(targetDir: File, arch: String): File? {
             if (!targetDir.exists()) return null
             val direct = File(targetDir, "$arch/release/libzooz_backend.so")
@@ -72,12 +67,20 @@ tasks.register("buildRustBackend") {
             ?: findSo(crateDir.dir("target").asFile, "armv7-linux-androideabi")
 
         if (arm64So != null && arm64So.exists()) {
-            arm64So.copyTo(arm64Jni, overwrite = true)
-            println("Copied arm64-v8a libzooz_backend.so from ${arm64So.absolutePath}")
+            if (!arm64Jni.exists() || arm64So.lastModified() > arm64Jni.lastModified()) {
+                arm64So.copyTo(arm64Jni, overwrite = true)
+                println("Copied arm64-v8a libzooz_backend.so from ${arm64So.absolutePath}")
+            } else {
+                println("arm64-v8a libzooz_backend.so in jniLibs is up-to-date.")
+            }
         }
         if (armv7So != null && armv7So.exists()) {
-            armv7So.copyTo(armv7Jni, overwrite = true)
-            println("Copied armeabi-v7a libzooz_backend.so from ${armv7So.absolutePath}")
+            if (!armv7Jni.exists() || armv7So.lastModified() > armv7Jni.lastModified()) {
+                armv7So.copyTo(armv7Jni, overwrite = true)
+                println("Copied armeabi-v7a libzooz_backend.so from ${armv7So.absolutePath}")
+            } else {
+                println("armeabi-v7a libzooz_backend.so in jniLibs is up-to-date.")
+            }
         }
 
         check(arm64Jni.exists() || armv7Jni.exists()) {

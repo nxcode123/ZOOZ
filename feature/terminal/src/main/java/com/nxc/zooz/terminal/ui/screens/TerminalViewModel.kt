@@ -1,5 +1,7 @@
 package com.nxc.zooz.terminal.ui.screens
 
+import android.content.Context
+import android.content.SharedPreferences
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -38,10 +40,17 @@ class TerminalViewModel(
     private val configRepository: ConfigRepository,
     private val dispatchers: DispatcherProvider,
     private val formatEnvironmentUseCase: FormatTerminalEnvironmentUseCase = FormatTerminalEnvironmentUseCase(),
-    private val processOutputUseCase: ProcessTerminalOutputUseCase = ProcessTerminalOutputUseCase()
+    private val processOutputUseCase: ProcessTerminalOutputUseCase = ProcessTerminalOutputUseCase(),
+    context: Context? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(TerminalUiState())
+    private val prefs = context?.getSharedPreferences("zooz_terminal_prefs", Context.MODE_PRIVATE)
+
+    private val _uiState = MutableStateFlow(
+        TerminalUiState(
+            showExtraKeys = prefs?.getBoolean("show_extra_keys", true) ?: true
+        )
+    )
     val uiState: StateFlow<TerminalUiState> = _uiState.asStateFlow()
 
     private val _effects = Channel<TerminalUiEffect>(Channel.BUFFERED)
@@ -487,7 +496,15 @@ class TerminalViewModel(
     }
 
     fun toggleExtraKeys() {
-        _uiState.update { it.copy(isExtraKeysVisible = !it.isExtraKeysVisible) }
+        val newValue = !_uiState.value.showExtraKeys
+        prefs?.edit()?.putBoolean("show_extra_keys", newValue)?.apply()
+        _uiState.update { state ->
+            state.copy(
+                showExtraKeys = newValue,
+                ctrlActive = if (!newValue) false else state.ctrlActive,
+                altActive = if (!newValue) false else state.altActive
+            )
+        }
     }
 
     fun toggleKeepScreenOn() {
@@ -544,7 +561,8 @@ class TerminalViewModel(
             manageSession: ManageTerminalSessionUseCase,
             rootfsRepository: RootfsRepository,
             configRepository: ConfigRepository,
-            dispatchers: DispatcherProvider
+            dispatchers: DispatcherProvider,
+            context: Context? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -554,7 +572,8 @@ class TerminalViewModel(
                     manageSession = manageSession,
                     rootfsRepository = rootfsRepository,
                     configRepository = configRepository,
-                    dispatchers = dispatchers
+                    dispatchers = dispatchers,
+                    context = context
                 ) as T
             }
         }

@@ -634,6 +634,12 @@ class EditorViewModel(
     }
 
     fun closeTabs(tabIds: Set<String>) {
+        val tabsToClose = _uiState.value.tabs.filter { it.filePath in tabIds }
+        for (t in tabsToClose) {
+            if (t.bufferId >= 0) {
+                EditorFileStorage.closeBuffer(t.bufferId)
+            }
+        }
         _uiState.update { state ->
             val currentTabs = state.tabs
             val activePath = state.activeTabPath
@@ -676,6 +682,12 @@ class EditorViewModel(
     }
 
     fun closeOtherTabs(keepTabFilePath: String) {
+        val tabsToClose = _uiState.value.tabs.filter { it.filePath != keepTabFilePath }
+        for (t in tabsToClose) {
+            if (t.bufferId >= 0) {
+                EditorFileStorage.closeBuffer(t.bufferId)
+            }
+        }
         _uiState.update { state ->
             val keptTab = state.tabs.firstOrNull { it.filePath == keepTabFilePath }
             val updatedTabs = if (keptTab != null) listOf(keptTab) else emptyList()
@@ -687,11 +699,28 @@ class EditorViewModel(
     }
 
     fun closeAllTabs() {
+        val currentTabs = _uiState.value.tabs
+        for (t in currentTabs) {
+            if (t.bufferId >= 0) {
+                EditorFileStorage.closeBuffer(t.bufferId)
+            }
+        }
         _uiState.update { state ->
             state.copy(
                 tabs = emptyList(),
                 activeTabPath = null
             )
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        autoSaveJob?.cancel()
+        val currentTabs = _uiState.value.tabs
+        for (t in currentTabs) {
+            if (t.bufferId >= 0) {
+                EditorFileStorage.closeBuffer(t.bufferId)
+            }
         }
     }
 

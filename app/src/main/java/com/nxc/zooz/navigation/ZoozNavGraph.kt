@@ -341,7 +341,8 @@ fun ZoozNavGraph(
                     manageSession = app.manageTerminalSessionUseCase,
                     rootfsRepository = app.rootfsRepository,
                     configRepository = app.configRepository,
-                    dispatchers = app.dispatchers
+                    dispatchers = app.dispatchers,
+                    context = app
                 )
             }
             val viewModel: TerminalViewModel = viewModel(factory = factory)

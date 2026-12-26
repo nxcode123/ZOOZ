@@ -71,9 +71,12 @@ class RootfsInitializer {
             binaryDirs.forEach { rel ->
                 val dir = File(rootfsDir, rel)
                 if (dir.exists() && dir.isDirectory) {
-                    ensureExecutablesInDir(dir, recursive = (rel == "usr/local/bin" || rel == "usr/local/sbin"))
+                    ensureExecutablesInDir(dir, recursive = (rel == "usr/local/bin" || rel == "usr/local/sbin"), rootfsDir = rootfsDir)
                 }
             }
+
+            // Pastikan utilitas esensial (seperti rm, cp, mv, sh) ada dan dapat dieksekusi
+            ensureEssentialBinaries(rootfsDir)
 
             // Pastikan dynamic linker (ld-linux / ld-musl) dan shared object inti dapat dibaca & dieksekusi
             linkerDirs.forEach { rel ->
@@ -169,13 +172,64 @@ class RootfsInitializer {
         )
     }
 
-    private fun ensureExecutablesInDir(dir: File, recursive: Boolean) {
+    private fun ensureExecutablesInDir(dir: File, recursive: Boolean, rootfsDir: File) {
         dir.listFiles()?.forEach { child ->
-            if (child.isFile) {
+            val path = child.toPath()
+            if (Files.isSymbolicLink(path)) {
                 child.setReadable(true, false)
                 child.setExecutable(true, false)
-            } else if (recursive && child.isDirectory && !Files.isSymbolicLink(child.toPath())) {
-                ensureExecutablesInDir(child, recursive = true)
+                runCatching {
+                    val realTarget = Files.readSymbolicLink(path)
+                    val targetFile = if (realTarget.isAbsolute) {
+                        val relStr = realTarget.toString()
+                        val absoluteTarget = File(relStr)
+                        if (absoluteTarget.exists()) absoluteTarget else File(rootfsDir, relStr.removePrefix("/"))
+                    } else {
+                        File(child.parentFile, realTarget.toString()).canonicalFile
+                    }
+                    if (targetFile.exists() && targetFile.isFile) {
+                        targetFile.setReadable(true, false)
+                        targetFile.setExecutable(true, false)
+                    }
+                }
+            } else if (child.isFile) {
+                child.setReadable(true, false)
+                child.setExecutable(true, false)
+            } else if (recursive && child.isDirectory && !Files.isSymbolicLink(path)) {
+                ensureExecutablesInDir(child, recursive = true, rootfsDir = rootfsDir)
+            }
+        }
+    }
+
+    private fun ensureEssentialBinaries(rootfsDir: File) {
+        val binDir = File(rootfsDir, "bin").apply { mkdirs() }
+        val usrBinDir = File(rootfsDir, "usr/bin").apply { mkdirs() }
+
+        val coreutilsFile = listOf(
+            File(rootfsDir, "usr/bin/coreutils"),
+            File(rootfsDir, "bin/coreutils"),
+            File(rootfsDir, "usr/lib/cargo/bin/coreutils")
+        ).firstOrNull { it.exists() && it.isFile }
+
+        val essentialCommands = listOf(
+            "rm", "cp", "mv", "ln", "chmod", "chown", "mkdir", "rmdir", "cat",
+            "echo", "true", "false", "sleep", "touch", "grep", "sed", "awk", "find", "sh"
+        )
+
+        essentialCommands.forEach { cmd ->
+            val binPath = File(binDir, cmd)
+            val usrBinPath = File(usrBinDir, cmd)
+
+            val existsInBin = binPath.exists() || Files.isSymbolicLink(binPath.toPath())
+            val existsInUsrBin = usrBinPath.exists() || Files.isSymbolicLink(usrBinPath.toPath())
+
+            if (!existsInBin && !existsInUsrBin) {
+                if (coreutilsFile != null) {
+                    runCatching {
+                        val targetRel = java.nio.file.Paths.get(if (coreutilsFile.absolutePath.contains("usr/bin")) "../usr/bin/coreutils" else "../../bin/coreutils")
+                        Files.createSymbolicLink(binPath.toPath(), targetRel)
+                    }
+                }
             }
         }
     }
@@ -220,10 +274,19 @@ class RootfsInitializer {
                 policyRcD.setExecutable(true, false)
             }
 
+            // Tulis /etc/environment agar PATH tersedia untuk SEMUA proses (termasuk dpkg, non-login shell)
+            val etcEnvFile = File(rootfsDir, "etc/environment")
+            val etcEnvContent = "PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\"\n"
+            if (!etcEnvFile.exists() || !etcEnvFile.readText().contains("/usr/local/sbin")) {
+                etcEnvFile.writeText(etcEnvContent)
+                etcEnvFile.setReadable(true, false)
+            }
+
             // Buat /usr/local/bin/zooz-dpkg-preinvoke
             val localBinDir = File(rootfsDir, "usr/local/bin").apply { mkdirs() }
             val preinvokeFile = File(localBinDir, "zooz-dpkg-preinvoke")
             val preinvokeContent = "#!/bin/sh\n" +
+                "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n" +
                 "[ -s /etc/machine-id ] || printf '%s\\n' \"\$(cat /proc/sys/kernel/random/uuid | tr -d -)\" > /etc/machine-id 2>/dev/null || true\n" +
                 "if [ -x /usr/bin/dpkg-divert ] && [ ! -d /run/systemd/system ]; then\n" +
                 "  for bin in systemd-machine-id-setup systemctl systemd-sysusers systemd-tmpfiles; do\n" +
@@ -292,7 +355,8 @@ class RootfsInitializer {
             if (aptDir.exists() || aptConfDir.exists()) {
                 aptConfDir.mkdirs()
                 val prootAptConf = File(aptConfDir, "99zooz-proot")
-                val aptConfContent = "DPkg::Pre-Invoke { \"/usr/local/bin/zooz-dpkg-preinvoke || true\"; };\n"
+                val aptConfContent = "DPkg::Pre-Invoke { \"export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin || true\"; };\n" +
+                    "DPkg::Pre-Invoke { \"/usr/local/bin/zooz-dpkg-preinvoke || true\"; };\n"
 
                 if (!prootAptConf.exists() || prootAptConf.readText() != aptConfContent) {
                     prootAptConf.writeText(aptConfContent)

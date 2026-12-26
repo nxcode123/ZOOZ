@@ -25,8 +25,8 @@ pub fn post_install_configure(rootfs_dir: &Path) -> std::io::Result<()> {
     if rootfs_dir.join("etc/apt").exists() {
         fs::create_dir_all(&apt_conf_dir)?;
         fs::write(
-            apt_conf_dir.join("99zooz-proot"),
-            "APT::Sandbox::User \"root\";\n",
+            apt_conf_dir.join("99no-sandbox"),
+            "APT::Sandbox::User \"root\";\nAcquire::AllowUnauthenticated \"true\";\n",
         )?;
     }
 

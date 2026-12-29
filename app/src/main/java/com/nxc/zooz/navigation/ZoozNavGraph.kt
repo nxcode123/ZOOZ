@@ -519,6 +519,7 @@ fun ZoozNavGraph(
 
             SettingsRoute(
                 viewModel = viewModel,
+                serverManager = app.guiServerManager,
                 onBack = {
                     navController.popBackStack()
                 },

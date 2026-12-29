@@ -10,12 +10,15 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.WrapText
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -42,11 +45,14 @@ import com.nxc.zooz.editor.ui.components.ExplorerSidebar
 import com.nxc.zooz.editor.ui.components.ZoozCodeEditor
 import com.nxc.zooz.editor.ui.dialogs.*
 import com.nxc.zooz.editor.ui.sheets.OpenTabsSheet
-import com.nxc.zooz.editor.ui.sheets.ExtensionsSheet
-import com.nxc.zooz.editor.theme.EditorTheme
+import com.nxc.zooz.editor.ui.sheets.EditorCustomizationSheet
+import com.nxc.zooz.editor.theme.EditorThemeModel
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,7 +75,7 @@ fun EditorScreen(
 
     val editorSettings by EditorSettingsStore.getInstance(context).settingsState.collectAsStateWithLifecycle()
     val currentTheme = remember(editorSettings.themeId) {
-        EditorTheme.entries.firstOrNull { it.id == editorSettings.themeId } ?: EditorTheme.DRACULA
+        EditorThemeModel.find(context, editorSettings.themeId)
     }
     var moreExpanded by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -94,7 +100,7 @@ fun EditorScreen(
     var propertiesInfo by remember { mutableStateOf<FilePropertiesInfo?>(null) }
 
     var showTabsSheet by remember { mutableStateOf(false) }
-    var showExtensionsSheet by remember { mutableStateOf(false) }
+    var showCustomizationSheet by remember { mutableStateOf(false) }
 
     var showFindBar by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
@@ -110,11 +116,15 @@ fun EditorScreen(
 
     LaunchedEffect(searchQuery, matchCase, uiState.activeTab?.bufferId) {
         val bufferId = uiState.activeTab?.bufferId ?: -1L
-        if (bufferId >= 0 && searchQuery.isNotBlank()) {
-            searchMatches = com.nxc.zooz.editor.bridge.RustEditorBridge.search(bufferId, searchQuery, matchCase)
+        if (searchQuery.isBlank() || bufferId < 0) {
+            searchMatches = emptyList()
             currentMatchIndex = 0
         } else {
-            searchMatches = emptyList()
+            delay(150)
+            val matches = withContext(Dispatchers.Default) {
+                com.nxc.zooz.editor.bridge.RustEditorBridge.search(bufferId, searchQuery, matchCase)
+            }
+            searchMatches = matches
             currentMatchIndex = 0
         }
     }
@@ -339,22 +349,10 @@ fun EditorScreen(
         )
     }
 
-    if (showExtensionsSheet) {
-        ExtensionsSheet(
-            extensions = viewModel.getRegisteredExtensions(context),
-            onToggleEnabled = { pluginId, enabled ->
-                viewModel.setExtensionEnabled(pluginId, enabled, context)
-            },
-            onRunCommand = { commandId ->
-                viewModel.executeExtensionCommand(commandId, context)
-                showExtensionsSheet = false
-            },
-            onRefresh = {
-                viewModel.rescanExtensions(context)
-            },
-            onDismiss = {
-                showExtensionsSheet = false
-            }
+    if (showCustomizationSheet) {
+        EditorCustomizationSheet(
+            onDismiss = { showCustomizationSheet = false },
+            viewModel = viewModel
         )
     }
 
@@ -368,6 +366,9 @@ fun EditorScreen(
             ) {
                 ExplorerSidebar(
                     containerName = uiState.containerName,
+                    activeContainerId = uiState.containerId,
+                    containers = uiState.containers,
+                    onSelectContainer = { id -> viewModel.switchContainer(id, context) },
                     currentDirPath = uiState.currentDirPath,
                     rootfsPath = uiState.rootfsPath,
                     rootMode = uiState.rootMode,
@@ -531,7 +532,6 @@ fun EditorScreen(
                             },
                             onOpenTerminal = onOpenTerminal,
                             onOpenBrowser = onOpenBrowser,
-                            onOpenExtensions = { showExtensionsSheet = true },
                             onOpenEditorSettings = onOpenEditorSettings,
                             isEnabled = uiState.activeTab != null
                         )
@@ -639,65 +639,115 @@ fun EditorScreen(
 
 
                 // Slim Status Bar at the bottom
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = Color(0xFF161B22),
-                    tonalElevation = 2.dp
-                ) {
-                    Row(
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .height(1.dp)
+                            .background(Color.White.copy(alpha = 0.09f))
+                    )
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        color = Color(0xFF141A24),
+                        tonalElevation = 0.dp
                     ) {
                         Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .imePadding()
+                                .navigationBarsPadding()
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Surface(
-                                onClick = { showGoToLineDialog = true },
-                                shape = RoundedCornerShape(4.dp),
-                                color = Color(0xFF21262D)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                Surface(
+                                    onClick = { showGoToLineDialog = true },
+                                    modifier = Modifier.height(22.dp),
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFF21262D)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .padding(horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Ln $currentLine, Col $currentCol",
+                                            color = Color(0xFF8B949E),
+                                            fontSize = 10.sp
+                                        )
+                                    }
+                                }
+
+                                val ext = uiState.activeTab?.fileName?.substringAfterLast('.', "")?.uppercase()?.ifBlank { "TXT" } ?: "TXT"
                                 Text(
-                                    text = "Ln $currentLine, Col $currentCol",
+                                    text = ext,
                                     color = Color(0xFF8B949E),
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Text(
+                                    text = "UTF-8",
+                                    color = Color(0xFF8B949E),
+                                    fontSize = 10.sp
                                 )
                             }
 
-                            val ext = uiState.activeTab?.fileName?.substringAfterLast('.', "")?.uppercase()?.ifBlank { "TXT" } ?: "TXT"
-                            Text(
-                                text = ext,
-                                color = Color(0xFF8B949E),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Surface(
+                                    onClick = { showCustomizationSheet = true },
+                                    modifier = Modifier.height(22.dp),
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFF141A24),
+                                    border = BorderStroke(1.dp, Color(0xFF22D3EE))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .padding(horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Palette,
+                                            contentDescription = "Kustomisasi Editor",
+                                            tint = Color(0xFF22D3EE),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
 
-                            Text(
-                                text = "UTF-8",
-                                color = Color(0xFF8B949E),
-                                fontSize = 11.sp
-                            )
-                        }
-
-                        Surface(
-                            onClick = {
-                                EditorSettingsStore.getInstance(context).update { it.copy(wordWrap = !it.wordWrap) }
-                            },
-                            shape = RoundedCornerShape(4.dp),
-                            color = if (editorSettings.wordWrap) Color(0xFF238636) else Color(0xFF21262D)
-                        ) {
-                            Text(
-                                text = "WRAP",
-                                color = if (editorSettings.wordWrap) Color.White else Color(0xFF8B949E),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
+                                Surface(
+                                    onClick = {
+                                        EditorSettingsStore.getInstance(context).update { it.copy(wordWrap = !it.wordWrap) }
+                                    },
+                                    modifier = Modifier.height(22.dp),
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = if (editorSettings.wordWrap) Color(0xFF238636) else Color(0xFF21262D)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxHeight()
+                                            .padding(horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "WRAP",
+                                            color = if (editorSettings.wordWrap) Color.White else Color(0xFF8B949E),
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -705,4 +755,3 @@ fun EditorScreen(
         }
     }
 }
-

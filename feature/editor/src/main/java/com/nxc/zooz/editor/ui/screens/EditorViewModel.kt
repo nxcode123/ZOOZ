@@ -24,17 +24,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class EditorViewModel(
-    private val containerId: String,
+    private val requestedContainerId: String?,
     private val initialFilePath: String?,
     private val rootfsRepository: RootfsRepository,
     private val dispatchers: DispatcherProvider,
     private val configRepository: com.nxc.zooz.container.repository.ConfigRepository? = null,
-    private val prootCommandBuilder: com.nxc.zooz.core.proot.ProotCommandBuilder? = null
+    private val prootCommandBuilder: com.nxc.zooz.core.proot.ProotCommandBuilder? = null,
+    private val context: Context? = null
 ) : ViewModel() {
 
     val documentManager = EditorDocumentManager()
@@ -64,7 +66,7 @@ class EditorViewModel(
         }
     }
 
-    private val _uiState = MutableStateFlow(EditorUiState(containerId = containerId, isLoading = true))
+    private val _uiState = MutableStateFlow(EditorUiState(containerId = requestedContainerId ?: "", isLoading = true))
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
 
     private val _effects = Channel<EditorUiEffect>(Channel.BUFFERED)
@@ -73,19 +75,73 @@ class EditorViewModel(
     private var autoSaveJob: Job? = null
 
     init {
-        documentManager.pluginManager.activeContainerIdProvider = { containerId }
+        viewModelScope.launch(dispatchers.io) {
+            rootfsRepository.observeContainers().collect { containers ->
+                _uiState.update { it.copy(containers = containers) }
+            }
+        }
+        documentManager.pluginManager.activeContainerIdProvider = { _uiState.value.containerId }
         documentManager.pluginManager.rootfsRepositoryProvider = { rootfsRepository }
         documentManager.pluginManager.configRepositoryProvider = { configRepository }
         documentManager.pluginManager.prootCommandBuilderProvider = { prootCommandBuilder }
         loadContainerInfo()
     }
 
+    fun switchContainer(newContainerId: String, ctx: Context) {
+        if (newContainerId.isBlank()) return
+        viewModelScope.launch(dispatchers.io) {
+            val container = rootfsRepository.getContainer(newContainerId)
+            val rootfsDir = rootfsRepository.getRootfsDir(newContainerId)
+            val rootfsPath = rootfsDir.absolutePath
+            if (!rootfsDir.exists()) {
+                rootfsDir.mkdirs()
+            }
+            EditorSettingsStore.getInstance(ctx).setLastActiveContainerId(newContainerId)
+            documentManager.pluginManager.activeContainerIdProvider = { newContainerId }
+
+            _uiState.update { state ->
+                state.copy(
+                    containerId = newContainerId,
+                    containerName = container?.name ?: "Container $newContainerId",
+                    containerDistro = container?.distroLabel ?: container?.name ?: "",
+                    rootfsPath = rootfsPath,
+                    rootMode = ExplorerRootMode.CONTAINER,
+                    currentDirPath = rootfsPath,
+                    isUsingSafOtg = false
+                )
+            }
+            refreshFileList(rootfsDir, ctx)
+        }
+    }
+
     private fun loadContainerInfo() {
         viewModelScope.launch(dispatchers.io) {
-            val container = rootfsRepository.getContainer(containerId)
-            val rootfsDir = rootfsRepository.getRootfsDir(containerId)
+            val allContainers = rootfsRepository.observeContainers().first()
+            val resolvedContainerId = when {
+                !requestedContainerId.isNullOrBlank() && requestedContainerId != "default" -> {
+                    requestedContainerId
+                }
+                context != null -> {
+                    val lastUsed = EditorSettingsStore.getInstance(context).getLastActiveContainerId()
+                    if (!lastUsed.isNullOrBlank() && allContainers.any { it.id == lastUsed }) {
+                        lastUsed
+                    } else {
+                        allContainers.firstOrNull()?.id ?: requestedContainerId ?: "default"
+                    }
+                }
+                else -> {
+                    allContainers.firstOrNull()?.id ?: requestedContainerId ?: "default"
+                }
+            }
+
+            if (context != null && resolvedContainerId.isNotBlank()) {
+                EditorSettingsStore.getInstance(context).setLastActiveContainerId(resolvedContainerId)
+            }
+
+            val container = rootfsRepository.getContainer(resolvedContainerId)
+            val rootfsDir = rootfsRepository.getRootfsDir(resolvedContainerId)
             val rootfsPath = rootfsDir.absolutePath
-            val phoneStorageDir = android.os.Environment.getExternalStorageDirectory()
+            val phoneStorageDir = runCatching { android.os.Environment.getExternalStorageDirectory() }.getOrElse { File("/tmp/storage") }
             if (!phoneStorageDir.exists()) phoneStorageDir.mkdirs()
             val phoneStoragePath = phoneStorageDir.absolutePath
 
@@ -108,7 +164,10 @@ class EditorViewModel(
 
             _uiState.update {
                 it.copy(
-                    containerName = container?.name ?: "Container $containerId",
+                    containerId = resolvedContainerId,
+                    containerName = container?.name ?: "Container $resolvedContainerId",
+                    containerDistro = container?.distroLabel ?: container?.name ?: "",
+                    containers = allContainers,
                     rootfsPath = rootfsPath,
                     phoneStoragePath = phoneStoragePath,
                     rootMode = initialMode,
@@ -452,7 +511,9 @@ class EditorViewModel(
                 documentUriString = fileNode.documentUriString,
                 bufferId = bufferId,
                 documentRevision = 0L,
-                lineCount = lineCount
+                lineCount = lineCount,
+                containerId = _uiState.value.containerId,
+                containerRootfsPath = _uiState.value.rootfsPath
             )
 
             _uiState.update {
@@ -529,7 +590,9 @@ class EditorViewModel(
                 isDirty = false,
                 bufferId = bufferId,
                 documentRevision = 0L,
-                lineCount = lineCount
+                lineCount = lineCount,
+                containerId = _uiState.value.containerId,
+                containerRootfsPath = _uiState.value.rootfsPath
             )
             _uiState.update {
                 it.copy(
@@ -849,7 +912,7 @@ class EditorViewModel(
         }
 
         viewModelScope.launch {
-            _effects.send(EditorUiEffect.RunInTerminal(containerId = containerId, command = command))
+            _effects.send(EditorUiEffect.RunInTerminal(containerId = _uiState.value.containerId, command = command))
         }
     }
 
@@ -872,7 +935,7 @@ class EditorViewModel(
                 return@launch
             }
             val linuxDir = toLinuxPath(dirPath).replace("\"", "\\\"")
-            _effects.send(EditorUiEffect.RunInTerminal(containerId, "cd \"$linuxDir\""))
+            _effects.send(EditorUiEffect.RunInTerminal(_uiState.value.containerId, "cd \"$linuxDir\""))
         }
     }
 
@@ -1160,22 +1223,24 @@ class EditorViewModel(
 
     companion object {
         fun factory(
-            containerId: String,
+            containerId: String?,
             initialFilePath: String?,
             rootfsRepository: RootfsRepository,
             dispatchers: DispatcherProvider,
             configRepository: com.nxc.zooz.container.repository.ConfigRepository? = null,
-            prootCommandBuilder: com.nxc.zooz.core.proot.ProotCommandBuilder? = null
+            prootCommandBuilder: com.nxc.zooz.core.proot.ProotCommandBuilder? = null,
+            context: Context? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return EditorViewModel(
-                    containerId = containerId,
+                    requestedContainerId = containerId,
                     initialFilePath = initialFilePath,
                     rootfsRepository = rootfsRepository,
                     dispatchers = dispatchers,
                     configRepository = configRepository,
-                    prootCommandBuilder = prootCommandBuilder
+                    prootCommandBuilder = prootCommandBuilder,
+                    context = context
                 ) as T
             }
         }

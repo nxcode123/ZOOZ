@@ -40,6 +40,14 @@ class EditorSettingsStore private constructor(context: Context) {
         updateSettings(EditorSettings())
     }
 
+    fun getLastActiveContainerId(): String? {
+        return prefs.getString(KEY_LAST_ACTIVE_CONTAINER_ID, null)
+    }
+
+    fun setLastActiveContainerId(containerId: String) {
+        prefs.edit { putString(KEY_LAST_ACTIVE_CONTAINER_ID, containerId) }
+    }
+
     fun importCustomFont(context: Context, uri: Uri): Boolean {
         return try {
             val inputStream = context.contentResolver.openInputStream(uri) ?: return false
@@ -195,6 +203,7 @@ class EditorSettingsStore private constructor(context: Context) {
         private const val KEY_AUTO_SAVE_MODE = "auto_save_mode"
         private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
         private const val KEY_RUN_COMMANDS_JSON = "run_commands_json"
+        private const val KEY_LAST_ACTIVE_CONTAINER_ID = "last_active_container_id"
 
         @Volatile
         private var instance: EditorSettingsStore? = null

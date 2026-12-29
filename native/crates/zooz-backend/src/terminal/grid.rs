@@ -75,7 +75,7 @@ pub fn char_width(c: char) -> usize {
     } else if (code >= 0x1100 && code <= 0x11FF)
         || (code >= 0x2E80 && code <= 0xA4CF && code != 0x303F)
         || (code >= 0xAC00 && code <= 0xD7A3)
-        || (code >= 0xF900 && code - 0xFAFF <= 0xFF)
+        || (code >= 0xF900 && code <= 0xFAFF)
         || (code >= 0xFF01 && code <= 0xFF60)
         || (code >= 0xFFE0 && code <= 0xFFE6)
         || (code >= 0x20000 && code <= 0x2FA1F)
@@ -408,6 +408,23 @@ impl TerminalGrid {
             }
             _ => {}
         }
+        self.pending_wrap = false;
+    }
+
+    pub fn erase_characters(&mut self, count: usize) {
+        let cols = self.cols;
+        let cx = self.cursor_x;
+        let cy = self.cursor_y;
+        let screen = self.active_screen();
+        if cy < screen.len() {
+            let end = (cx + count).min(cols);
+            for x in cx..end {
+                if x < screen[cy].len() {
+                    screen[cy][x] = Cell::default();
+                }
+            }
+        }
+        self.pending_wrap = false;
     }
 
     pub fn reset_sgr(&mut self) {
@@ -578,4 +595,45 @@ pub fn parse_ansi_to_viewport(raw_text: &str, cols: usize, rows: usize) -> Termi
     }
     grid.export_viewport_snapshot()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn get_line_string(vp: &TerminalViewportState, row: usize) -> String {
+        if row >= vp.lines.len() {
+            return String::new();
+        }
+        vp.lines[row]
+            .cells
+            .iter()
+            .map(|cell| cell.c)
+            .collect::<String>()
+    }
+
+    #[test]
+    fn test_spinner_cr_overwriting() {
+        let input = "⠋\r⠙\r⠹\rDone";
+        let vp = parse_ansi_to_viewport(input, 80, 24);
+        let line = get_line_string(&vp, 0);
+        assert_eq!(line.trim(), "Done");
+    }
+
+    #[test]
+    fn test_spinner_cub_el_overwriting() {
+        let input = "⠋\u{1b}[1D⠙\u{1b}[2KDone";
+        let vp = parse_ansi_to_viewport(input, 80, 24);
+        let line = get_line_string(&vp, 0);
+        assert_eq!(line.trim(), "Done");
+    }
+
+    #[test]
+    fn test_spinner_cha_overwriting() {
+        let input = "⠋\u{1b}[1G⠙\u{1b}[1G⠹\u{1b}[1GDone";
+        let vp = parse_ansi_to_viewport(input, 80, 24);
+        let line = get_line_string(&vp, 0);
+        assert_eq!(line.trim(), "Done");
+    }
+}
+
 

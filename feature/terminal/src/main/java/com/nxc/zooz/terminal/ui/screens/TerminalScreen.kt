@@ -1,7 +1,7 @@
 package com.nxc.zooz.terminal.ui.screens
 
-import android.app.Activity
 import android.view.WindowManager
+import com.nxc.zooz.core.common.findActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -96,8 +96,14 @@ fun TerminalScreen(
         }
     }
 
+    DisposableEffect(Unit) {
+        val window = context.findActivity()?.window
+        window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose {}
+    }
+
     DisposableEffect(uiState.keepScreenOn) {
-        val window = (context as? Activity)?.window
+        val window = context.findActivity()?.window
         if (uiState.keepScreenOn) {
             window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {

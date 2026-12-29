@@ -197,3 +197,74 @@ enum class EditorTheme(
         }
     }
 }
+
+data class EditorThemeModel(
+    val id: String,
+    val displayName: String,
+    val bg: Long,
+    val currentLine: Long,
+    val gutterText: Long,
+    val divider: Long,
+    val textNormal: Long,
+    val keyword: Long,
+    val function: Long,
+    val literal: Long,
+    val comment: Long,
+    val operator: Long,
+    val selectionBg: Long,
+    val accent: Long,
+    val isCustom: Boolean = false,
+    val packageId: String = ""
+) {
+    companion object {
+        fun fromEnum(theme: EditorTheme) = EditorThemeModel(
+            id = theme.id,
+            displayName = theme.displayName,
+            bg = theme.bg,
+            currentLine = theme.currentLine,
+            gutterText = theme.gutterText,
+            divider = theme.divider,
+            textNormal = theme.textNormal,
+            keyword = theme.keyword,
+            function = theme.function,
+            literal = theme.literal,
+            comment = theme.comment,
+            operator = theme.operator,
+            selectionBg = theme.selectionBg,
+            accent = theme.accent,
+            isCustom = false
+        )
+
+        fun loadAll(context: Context): List<EditorThemeModel> {
+            val list = EditorTheme.entries.map { fromEnum(it) }.toMutableList()
+            val customThemes = com.nxc.zooz.editor.plugin.vsix.VsixThemeImporter.loadCustomThemes(context)
+            for (c in customThemes) {
+                list.add(
+                    EditorThemeModel(
+                        id = c.id,
+                        displayName = c.displayName,
+                        bg = c.bg,
+                        currentLine = c.currentLine,
+                        gutterText = c.gutterText,
+                        divider = c.divider,
+                        textNormal = c.textNormal,
+                        keyword = c.keyword,
+                        function = c.function,
+                        literal = c.literal,
+                        comment = c.comment,
+                        operator = c.operator,
+                        selectionBg = c.selectionBg,
+                        accent = c.accent,
+                        isCustom = true,
+                        packageId = c.packageId
+                    )
+                )
+            }
+            return list
+        }
+
+        fun find(context: Context, id: String): EditorThemeModel {
+            return loadAll(context).firstOrNull { it.id == id } ?: fromEnum(EditorTheme.DRACULA)
+        }
+    }
+}

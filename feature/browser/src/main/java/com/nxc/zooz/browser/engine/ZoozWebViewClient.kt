@@ -150,8 +150,8 @@ class ZoozWebViewClient(
         error: SslError?
     ) {
         handler?.cancel()
-        val currentUrl = view?.url ?: ""
-        if (error?.url?.trimEnd('/') == currentUrl.trimEnd('/')) {
+        val targetUrl = currentSourceUrl.ifEmpty { view?.url.orEmpty() }
+        if (error?.url?.trimEnd('/') == targetUrl.trimEnd('/')) {
             onSslError("Sertifikat SSL halaman ini tidak valid")
         }
     }

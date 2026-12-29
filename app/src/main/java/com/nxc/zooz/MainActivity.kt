@@ -1,5 +1,6 @@
 package com.nxc.zooz
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -24,9 +25,12 @@ import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
 
+    private val pendingRoute = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handleIntent(intent)
 
         val app = application as ZoozApp
 
@@ -43,6 +47,18 @@ class MainActivity : ComponentActivity() {
                     val remaining = (900L - elapsed).coerceAtLeast(0L)
                     if (remaining > 0L) delay(remaining)
                     isReady = true
+                }
+
+                val currentPendingRoute by pendingRoute
+                LaunchedEffect(isReady, currentPendingRoute) {
+                    if (isReady && currentPendingRoute != null) {
+                        currentPendingRoute?.let { route ->
+                            navController.navigate(route) {
+                                launchSingleTop = true
+                            }
+                            pendingRoute.value = null
+                        }
+                    }
                 }
 
                 Crossfade(
@@ -63,6 +79,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        val containerId = intent?.getStringExtra("extra_container_id")
+        if (!containerId.isNullOrBlank()) {
+            pendingRoute.value = ZoozRoute.Terminal.route(containerId)
         }
     }
 }

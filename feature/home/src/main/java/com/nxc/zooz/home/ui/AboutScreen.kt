@@ -3,32 +3,42 @@ package com.nxc.zooz.home.ui
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
+import com.nxc.zooz.core.components.ZoozBrandFooter
+import com.nxc.zooz.core.theme.ZoozBrandFont
 
 private data class OpenSourceLib(
     val name: String,
@@ -116,73 +126,132 @@ fun AboutScreen(
         Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown"
     }
 
+    var isFeaturesExpanded by remember { mutableStateOf(false) }
+    var isRulesExpanded by remember { mutableStateOf(false) }
+    var isLicensesExpanded by remember { mutableStateOf(false) }
+    var isProotDistributionExpanded by remember { mutableStateOf(false) }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
+        containerColor = Color(0xFF090E17),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "Informasi Aplikasi",
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Kembali"
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "Informasi Aplikasi",
+                            fontFamily = ZoozBrandFont,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
                         )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Kembali",
+                                tint = Color(0xFF22D3EE)
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color(0xFF090E17),
+                        titleContentColor = Color.White
+                    )
                 )
-            )
+                HorizontalDivider(
+                    color = Color.White.copy(alpha = 0.06f),
+                    thickness = 1.dp
+                )
+            }
         }
     ) { innerPadding ->
-        LazyColumn(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .padding(innerPadding)
         ) {
-            // 1. Kartu Identitas Aplikasi
-            item {
-                AppIdentityCard(
-                    versionName = versionName,
-                    versionCode = versionCode,
-                    deviceArch = deviceArch
-                )
-            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = this.maxHeight)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // 1. Kartu Identitas Atas (ringkas)
+                    AppIdentityCard(
+                        versionName = versionName,
+                        versionCode = versionCode,
+                        deviceArch = deviceArch
+                    )
 
-            // 2. Kartu Aturan, Batasan Teknis, & Larangan Penggunaan
-            item {
-                RulesAndLimitationsCard()
-            }
-
-            // 3. Kartu Lisensi Open Source & Atribusi
-            item {
-                Text(
-                    text = "Lisensi Open Source & Atribusi",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
-                )
-            }
-
-            items(openSourceLibraries, key = { it.name }) { lib ->
-                OpenSourceLibraryCard(
-                    lib = lib,
-                    onOpenUrl = { url ->
-                        runCatching { uriHandler.openUri(url) }
+                    // 2. Accordion 1: Ringkasan Fitur Utama
+                    AccordionCard(
+                        title = "Ringkasan Fitur Utama",
+                        subtitle = "5 fitur inti ZOOZ",
+                        icon = Icons.Outlined.AutoAwesome,
+                        accentColor = Color(0xFF22D3EE),
+                        expanded = isFeaturesExpanded,
+                        onToggle = { isFeaturesExpanded = !isFeaturesExpanded }
+                    ) {
+                        FeaturesAccordionContent()
                     }
-                )
-            }
 
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
+                    // 3. Accordion 2: Aturan, Batasan & Tanggung Jawab
+                    AccordionCard(
+                        title = "Aturan, Batasan & Tanggung Jawab",
+                        subtitle = "PRoot user-space, penggunaan & data",
+                        icon = Icons.Outlined.Shield,
+                        accentColor = Color(0xFFF43F5E),
+                        expanded = isRulesExpanded,
+                        onToggle = { isRulesExpanded = !isRulesExpanded }
+                    ) {
+                        RulesAccordionContent()
+                    }
+
+                    // 4. Accordion 3: Lisensi Open Source & Atribusi
+                    AccordionCard(
+                        title = "Lisensi Open Source & Atribusi",
+                        subtitle = "7 pustaka & atribusi",
+                        icon = Icons.Outlined.Code,
+                        accentColor = Color(0xFF6366F1),
+                        expanded = isLicensesExpanded,
+                        onToggle = { isLicensesExpanded = !isLicensesExpanded }
+                    ) {
+                        LicensesAccordionContent(
+                            libraries = openSourceLibraries,
+                            onOpenUrl = { url ->
+                                runCatching { uriHandler.openUri(url) }
+                            }
+                        )
+                    }
+
+                    // 5. Accordion 4: Distribusi PRoot & Image
+                    AccordionCard(
+                        title = "Distribusi PRoot & Image",
+                        subtitle = "Infrastructure sponsored by Zabbly",
+                        icon = Icons.Outlined.Public,
+                        accentColor = Color(0xFF10B981),
+                        expanded = isProotDistributionExpanded,
+                        onToggle = { isProotDistributionExpanded = !isProotDistributionExpanded }
+                    ) {
+                        ProotDistributionAccordionContent(
+                            onOpenUrl = { url ->
+                                runCatching { uriHandler.openUri(url) }
+                            }
+                        )
+                    }
+                }
+
+                ZoozBrandFooter(
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
             }
         }
     }
@@ -199,214 +268,88 @@ private fun AppIdentityCard(
         context.packageManager.getApplicationIcon(context.packageName).toBitmap().asImageBitmap()
     }
 
-    ElevatedCard(
+    Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = Color(0xFF141A24)
+        ),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Image(
                     bitmap = appIconBitmap,
                     contentDescription = "ZOOZ Icon",
                     modifier = Modifier
-                        .size(56.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(12.dp))
                 )
 
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "ZOOZ — Linux Environment",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = "ZOOZ – Linux Environment",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = ZoozBrandFont,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp
+                        color = Color.White,
+                        letterSpacing = 0.3.sp
                     )
                     Text(
                         text = "Lingkungan Distribusi Linux Terisolasi di Android",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color(0xFF8B98A9)
                     )
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                InfoRow(label = "Versi Aplikasi", value = "$versionName ($versionCode)")
-                InfoRow(label = "Arsitektur Perangkat", value = deviceArch)
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            Text(
-                text = "Ringkasan Fitur Utama",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary
+            HorizontalDivider(
+                color = Color.White.copy(alpha = 0.08f),
+                thickness = 1.dp
             )
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FeatureBullet("Lingkungan Linux PRoot tanpa akses root (instalasi, backup & restore arsip)")
-                FeatureBullet("Terminal PTY berkinerja tinggi dengan multi-sesi & pencarian teks")
-                FeatureBullet("Code Editor dengan syntax highlighting, file explorer & dukungan ekstensi")
-                FeatureBullet("Desktop VNC Native & Eksternal dengan dukungan audio")
-                FeatureBullet("Web Browser Multi-Tab dengan pemblokir iklan & mode samaran")
-            }
-        }
-    }
-}
-
-@Composable
-private fun RulesAndLimitationsCard() {
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Security,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(24.dp)
-                )
-                Text(
-                    text = "Aturan, Batasan & Tanggung Jawab",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-
-            SectionText(
-                title = "Batasan Teknis (PRoot User-Space)",
-                body = "Setiap kontainer berjalan di user-space memanfaatkan emulasi ptrace/PRoot tanpa hak akses root kernel Android. Fitur yang membutuhkan modul kernel langsung seperti daemon systemd penuh, Docker/LXC daemon, atau modifikasi jaringan kernel tidak didukung."
-            )
-
-            SectionText(
-                title = "Aturan & Larangan Penggunaan",
-                body = "Dilarang keras menggunakan ZOOZ untuk aktivitas ilegal, peretasan/penetrasi sistem tanpa izin tertulis, penyebaran malware, serangan jaringan (DoS/DDoS), atau tindakan apa pun yang melanggar hukum dan peraturan yang berlaku."
-            )
-
-            SectionText(
-                title = "Tanggung Jawab Data",
-                body = "Pengguna bertanggung jawab penuh atas seluruh perintah, skrip, dan data file yang dijalankan atau disimpan (termasuk akses penyimpanan /sdcard pada Code Editor). Penghapusan kontainer bersifat permanen dan data di dalamnya tidak dapat dikembalikan."
-            )
-        }
-    }
-}
-
-@Composable
-private fun OpenSourceLibraryCard(
-    lib: OpenSourceLib,
-    onOpenUrl: (String) -> Unit
-) {
-    var isExpanded by remember { mutableStateOf(false) }
-
-    ElevatedCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .clickable { isExpanded = !isExpanded }
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Code,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = lib.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer
-                ) {
-                    Text(
-                        text = lib.license,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-
-                IconButton(
-                    onClick = { isExpanded = !isExpanded },
-                    modifier = Modifier.size(32.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (isExpanded) "Tutup" else "Buka"
-                    )
-                }
-            }
-
-            AnimatedVisibility(visible = isExpanded) {
                 Column(
-                    modifier = Modifier.padding(top = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = lib.summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Versi",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF8B98A9)
                     )
+                    Text(
+                        text = "$versionName ($versionCode)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
+                }
 
-                    OutlinedButton(
-                        onClick = { onOpenUrl(lib.url) },
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = "Buka URL Sumber", style = MaterialTheme.typography.labelMedium)
-                    }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = "Arsitektur",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF8B98A9)
+                    )
+                    Text(
+                        text = deviceArch,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White
+                    )
                 }
             }
         }
@@ -414,45 +357,150 @@ private fun OpenSourceLibraryCard(
 }
 
 @Composable
-private fun InfoRow(
-    label: String,
-    value: String
+private fun AccordionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accentColor: Color,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onToggle),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = Color(0xFF141A24)
+        ),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold
-        )
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(36.dp)
+                        .background(accentColor, shape = RoundedCornerShape(2.dp))
+                )
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(accentColor.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp))
+                        .border(1.dp, accentColor.copy(alpha = 0.5f), shape = RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontFamily = ZoozBrandFont,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF8B98A9),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (expanded) "Tutup" else "Buka",
+                    tint = accentColor.copy(alpha = 0.9f),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        color = Color.White.copy(alpha = 0.06f),
+                        thickness = 1.dp
+                    )
+                    Column(
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+                        content = content
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun FeatureBullet(
-    text: String
-) {
+private fun FeaturesAccordionContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FeatureBullet("Lingkungan Linux PRoot tanpa akses root (instalasi, backup & restore arsip)")
+        FeatureBullet("Terminal PTY berkinerja tinggi dengan multi-sesi & pencarian teks")
+        FeatureBullet("Code Editor dengan syntax highlighting, file explorer & dukungan ekstensi")
+        FeatureBullet("Desktop VNC Native & Eksternal dengan dukungan audio")
+        FeatureBullet("Web Browser Multi-Tab dengan pemblokir iklan & mode samaran")
+    }
+}
+
+@Composable
+private fun FeatureBullet(text: String) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(4.dp),
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(6.dp)
-        ) {}
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .background(Color(0xFF22D3EE), shape = RoundedCornerShape(3.dp))
+        )
         Text(
             text = text,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface
+            color = Color.White.copy(alpha = 0.9f)
+        )
+    }
+}
+
+@Composable
+private fun RulesAccordionContent() {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SectionText(
+            title = "Batasan Teknis (PRoot User-Space)",
+            body = "Setiap kontainer berjalan di user-space memanfaatkan emulasi ptrace/PRoot tanpa hak akses root kernel Android. Fitur yang membutuhkan modul kernel langsung seperti daemon systemd penuh, Docker/LXC daemon, atau modifikasi jaringan kernel tidak didukung."
+        )
+        SectionText(
+            title = "Aturan & Larangan Penggunaan",
+            body = "Dilarang keras menggunakan ZOOZ untuk aktivitas ilegal, peretasan/penetrasi sistem tanpa izin tertulis, penyebaran malware, serangan jaringan (DoS/DDoS), atau tindakan apa pun yang melanggar hukum dan peraturan yang berlaku."
+        )
+        SectionText(
+            title = "Tanggung Jawab Data",
+            body = "Pengguna bertanggung jawab penuh atas seluruh perintah, skrip, dan data file yang dijalankan atau disimpan (termasuk akses penyimpanan /sdcard pada Code Editor). Penghapusan kontainer bersifat permanen dan data di dalamnya tidak dapat dikembalikan."
         )
     }
 }
@@ -467,13 +515,211 @@ private fun SectionText(
             text = title,
             style = MaterialTheme.typography.labelLarge,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = Color.White
         )
         Text(
             text = body,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = Color(0xFF8B98A9),
             lineHeight = 18.sp
         )
     }
 }
+
+@Composable
+private fun LicensesAccordionContent(
+    libraries: List<OpenSourceLib>,
+    onOpenUrl: (String) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        libraries.forEachIndexed { index, lib ->
+            CompactLibraryRow(lib = lib, onOpenUrl = onOpenUrl)
+            if (index < libraries.lastIndex) {
+                HorizontalDivider(
+                    color = Color.White.copy(alpha = 0.06f),
+                    thickness = 1.dp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactLibraryRow(
+    lib: OpenSourceLib,
+    onOpenUrl: (String) -> Unit
+) {
+    var isDetailExpanded by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { isDetailExpanded = !isDetailExpanded }
+            .padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = lib.name,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.weight(1f)
+            )
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFF6366F1).copy(alpha = 0.15f),
+                border = BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.3f))
+            ) {
+                Text(
+                    text = lib.license,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFFA5B4FC),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
+            Icon(
+                imageVector = if (isDetailExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = if (isDetailExpanded) "Sembunyikan detail" else "Lihat detail",
+                tint = Color(0xFF8B98A9),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        AnimatedVisibility(visible = isDetailExpanded) {
+            Column(
+                modifier = Modifier.padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = lib.summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF8B98A9),
+                    lineHeight = 17.sp
+                )
+
+                OutlinedButton(
+                    onClick = { onOpenUrl(lib.url) },
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.5f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = Color(0xFFA5B4FC)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.height(32.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = "Buka URL Sumber", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProotDistributionAccordionContent(
+    onOpenUrl: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Image distribusi Linux (rootfs) disediakan melalui repositori Linux Containers. Infrastructure sponsored by Zabbly.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Color(0xFF8B98A9),
+            lineHeight = 18.sp
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF0F141D))
+                .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            LinkRow(
+                title = "Image Distribusi (Linux Containers)",
+                url = "https://images.linuxcontainers.org/",
+                onOpenUrl = onOpenUrl
+            )
+            HorizontalDivider(
+                color = Color.White.copy(alpha = 0.06f),
+                thickness = 1.dp
+            )
+            LinkRow(
+                title = "Infrastructure Sponsor (Zabbly)",
+                url = "https://zabbly.com/",
+                onOpenUrl = onOpenUrl
+            )
+        }
+    }
+}
+
+@Composable
+private fun LinkRow(
+    title: String,
+    url: String,
+    onOpenUrl: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onOpenUrl(url) }
+            .padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White
+            )
+            Text(
+                text = url,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(0xFF22D3EE)
+            )
+        }
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .background(Color(0xFF22D3EE).copy(alpha = 0.12f), shape = RoundedCornerShape(6.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                contentDescription = null,
+                tint = Color(0xFF22D3EE),
+                modifier = Modifier.size(15.dp)
+            )
+        }
+    }
+}
+

@@ -1,35 +1,45 @@
 package com.nxc.zooz.home.ui
 
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.Code
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DesktopWindows
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.ArrowDownward
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -37,9 +47,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nxc.zooz.core.theme.ZoozBrandFont
 import com.nxc.zooz.core.update.AppUpdateManager
 import com.nxc.zooz.core.update.GITHUB_REPO_URL
 import com.nxc.zooz.home.ui.components.AppUpdateDialog
+import com.nxc.zooz.home.ui.components.ParallelogramIconButton
+import com.nxc.zooz.home.ui.components.ParallelogramPillButton
 import kotlinx.coroutines.launch
 
 @Composable
@@ -208,9 +221,10 @@ fun HomeScreen(
                             Text(
                                 text = "ZOOZ",
                                 style = MaterialTheme.typography.titleLarge,
+                                fontFamily = ZoozBrandFont,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
-                                letterSpacing = 1.sp,
+                                letterSpacing = 1.5.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -232,102 +246,75 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    val hasUpdate = uiState.availableUpdate != null
+                    val skew = 10.dp
+                    val visualGap = 3.dp
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(visualGap - skew)
                     ) {
-                        if (uiState.availableUpdate != null) {
-                            OutlinedButton(
+                        if (hasUpdate) {
+                            ParallelogramPillButton(
                                 onClick = onShowUpdateDialog,
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = Color.Transparent,
-                                    contentColor = Color(0xFFFFC400)
-                                ),
-                                border = BorderStroke(1.2.dp, Color(0xFFFFC400)),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                                modifier = Modifier.height(32.dp),
-                                shape = RoundedCornerShape(50)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowDownward,
-                                    contentDescription = "Pembaruan Tersedia",
-                                    modifier = Modifier.size(15.dp),
-                                    tint = Color(0xFFFFC400)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "Update",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFFFFC400),
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
+                                accentColor = Color(0xFFFBBF24),
+                                containerColor = Color(0xFF2B2110),
+                                borderColor = Color(0xFFF59E0B).copy(alpha = 0.7f),
+                                contentColor = Color(0xFFFBBF24),
+                                text = "Update",
+                                icon = Icons.Outlined.ArrowDownward,
+                                skewDp = skew,
+                                flatStart = true,
+                                flatEnd = false
+                            )
                         }
-                        OutlinedIconButton(
+                        ParallelogramIconButton(
                             onClick = onOpenEditor,
-                            modifier = Modifier.size(32.dp),
-                            shape = CircleShape,
-                            colors = IconButtonDefaults.outlinedIconButtonColors(
-                                containerColor = Color.Transparent,
-                                contentColor = Color(0xFFC084FC)
-                            ),
-                            border = BorderStroke(1.2.dp, Color(0xFFC084FC))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Code,
-                                contentDescription = "Buka Code Editor",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        OutlinedIconButton(
+                            accentColor = Color(0xFF22D3EE),
+                            containerColor = Color(0xFF141A24),
+                            borderColor = Color.White.copy(alpha = 0.12f),
+                            iconTint = Color(0xFF22D3EE),
+                            contentDescription = "Buka Code Editor",
+                            icon = Icons.Outlined.Code,
+                            skewDp = skew,
+                            flatStart = !hasUpdate,
+                            flatEnd = false
+                        )
+                        ParallelogramIconButton(
                             onClick = onOpenBrowser,
-                            modifier = Modifier.size(32.dp),
-                            shape = CircleShape,
-                            colors = IconButtonDefaults.outlinedIconButtonColors(
-                                containerColor = Color.Transparent,
-                                contentColor = Color(0xFF38BDF8)
-                            ),
-                            border = BorderStroke(1.2.dp, Color(0xFF38BDF8))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Language,
-                                contentDescription = "Buka Browser",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        OutlinedIconButton(
+                            accentColor = Color(0xFF818CF8),
+                            containerColor = Color(0xFF141A24),
+                            borderColor = Color.White.copy(alpha = 0.12f),
+                            iconTint = Color(0xFF818CF8),
+                            contentDescription = "Buka Browser",
+                            icon = Icons.Outlined.Language,
+                            skewDp = skew,
+                            flatStart = false,
+                            flatEnd = false
+                        )
+                        ParallelogramIconButton(
                             onClick = onOpenAbout,
-                            modifier = Modifier.size(32.dp),
-                            shape = CircleShape,
-                            colors = IconButtonDefaults.outlinedIconButtonColors(
-                                containerColor = Color.Transparent,
-                                contentColor = Color(0xFF94A3B8)
-                            ),
-                            border = BorderStroke(1.2.dp, Color(0xFF94A3B8))
-                        ) {
-                            Text(
-                                text = "i",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF94A3B8)
-                            )
-                        }
-                        OutlinedIconButton(
+                            accentColor = Color(0xFFCBD5E1),
+                            containerColor = Color(0xFF141A24),
+                            borderColor = Color.White.copy(alpha = 0.12f),
+                            iconTint = Color(0xFFCBD5E1),
+                            contentDescription = "Tentang Aplikasi",
+                            icon = Icons.Outlined.Info,
+                            skewDp = skew,
+                            flatStart = false,
+                            flatEnd = false
+                        )
+                        ParallelogramIconButton(
                             onClick = onAddContainer,
-                            modifier = Modifier.size(32.dp),
-                            shape = CircleShape,
-                            colors = IconButtonDefaults.outlinedIconButtonColors(
-                                containerColor = Color.Transparent,
-                                contentColor = Color(0xFF2DD4BF)
-                            ),
-                            border = BorderStroke(1.2.dp, Color(0xFF2DD4BF))
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = "Tambah Kontainer Proot",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
+                            accentColor = Color(0xFF34D399),
+                            containerColor = Color(0xFF0F2D22),
+                            borderColor = Color(0xFF10B981).copy(alpha = 0.7f),
+                            iconTint = Color(0xFF34D399),
+                            contentDescription = "Tambah Kontainer Proot",
+                            icon = Icons.Outlined.Add,
+                            skewDp = skew,
+                            flatStart = false,
+                            flatEnd = true
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -356,6 +343,19 @@ fun HomeScreen(
                 )
             }
             else -> {
+                val isAccordionActive = uiState.containers.size >= 3
+                var expandedContainerId by remember(uiState.containers) {
+                    mutableStateOf<String?>(
+                        if (isAccordionActive) {
+                            uiState.containers.firstOrNull {
+                                it.terminalCount > 0 || it.isGuiActive || it.isSessionRunning || it.isDesktopRunning
+                            }?.id
+                        } else {
+                            null
+                        }
+                    )
+                }
+
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -367,8 +367,21 @@ fun HomeScreen(
                         items = uiState.containers,
                         key = { it.id }
                     ) { container ->
+                        val isExpanded = if (isAccordionActive) {
+                            container.id == expandedContainerId
+                        } else {
+                            true
+                        }
+
                         ProotContainerCard(
                             container = container,
+                            isAccordionActive = isAccordionActive,
+                            isExpanded = isExpanded,
+                            onToggleExpand = {
+                                if (isAccordionActive) {
+                                    expandedContainerId = if (container.id == expandedContainerId) null else container.id
+                                }
+                            },
                             onOpenTerminal = { onOpenTerminal(container.id) },
                             onOpenDesktop = {
                                 if (container.isDesktopRunning) {
@@ -390,9 +403,25 @@ fun HomeScreen(
     }
 }
 
+fun distroAccentColor(label: String): Color {
+    val lower = label.lowercase()
+    return when {
+        lower.contains("ubuntu") -> Color(0xFFF97316)
+        lower.contains("kali") -> Color(0xFF3B82F6)
+        lower.contains("alpine") -> Color(0xFF22D3EE)
+        lower.contains("debian") -> Color(0xFFEC4899)
+        lower.contains("arch") -> Color(0xFF38BDF8)
+        lower.contains("fedora") -> Color(0xFF60A5FA)
+        else -> Color(0xFF22D3EE)
+    }
+}
+
 @Composable
 private fun ProotContainerCard(
     container: ProotContainerUi,
+    isAccordionActive: Boolean,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
     onOpenTerminal: () -> Unit,
     onOpenDesktop: () -> Unit,
     onOpenEditor: () -> Unit,
@@ -402,258 +431,558 @@ private fun ProotContainerCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ElevatedCard(
+    val rotationAngle by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        label = "expandIconRotation"
+    )
+
+    val accentColor = remember(container.name, container.distroLabel) {
+        distroAccentColor("${container.name} ${container.distroLabel}")
+    }
+
+    Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
+        shape = RoundedCornerShape(14.dp),
+        color = Color(0xFF141A24),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            modifier = Modifier.fillMaxWidth()
         ) {
+            // Header Baris Utama / Compact Row
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (isAccordionActive) {
+                            Modifier.clickable(onClick = onToggleExpand)
+                        } else Modifier
+                    )
+                    .padding(14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                // Kiri + Tengah
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(IntrinsicSize.Min)
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.size(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Rounded.Terminal,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        }
-                    }
+                    // Garis Aksen Vertikal Kiri
+                    Box(
+                        modifier = Modifier
+                            .width(3.dp)
+                            .fillMaxHeight()
+                            .background(accentColor, shape = RoundedCornerShape(2.dp))
+                    )
 
-                    Column {
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Text(
                             text = container.name,
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = ZoozBrandFont,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = container.distroLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
 
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    StatusBadge(
-                        terminalCount = container.terminalCount,
-                        isGuiActive = container.isGuiActive
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilledTonalIconButton(
-                            onClick = onOpenEditor,
-                            modifier = Modifier.size(34.dp),
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Code,
-                                contentDescription = "Editor Kode",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        FilledTonalIconButton(
-                            onClick = onCleanCache,
-                            modifier = Modifier.size(34.dp),
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = if (container.reclaimableCacheBytes >= 1_048_576L)
-                                    MaterialTheme.colorScheme.tertiaryContainer
-                                else
-                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CleaningServices,
-                                contentDescription = "Bersihkan Cache",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        FilledTonalIconButton(
-                            onClick = onOpenSettings,
-                            modifier = Modifier.size(34.dp),
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Settings,
-                                contentDescription = "Pengaturan",
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        FilledTonalIconButton(
-                            onClick = onDelete,
-                            modifier = Modifier.size(34.dp),
-                            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Hapus Kontainer",
-                                modifier = Modifier.size(18.dp)
+                        if (!isExpanded && isAccordionActive) {
+                            // Subtitle Mode Ringkas: ● Siap • <ukuran disk>
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                val isRunning = container.isSessionRunning || container.isDesktopRunning || container.terminalCount > 0 || container.isGuiActive
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isRunning) Color(0xFF10B981) else Color(0xFF10B981).copy(alpha = 0.7f))
+                                )
+                                val statusStr = if (isRunning) "Aktif" else "Siap"
+                                Text(
+                                    text = "$statusStr • ${container.storageSizeLabel}",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFF8B98A9),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else {
+                            // Subtitle Terbuka / Default: Distro Label
+                            Text(
+                                text = container.distroLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontSize = 13.sp,
+                                color = Color(0xFF8B98A9),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
-            }
 
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            )
-
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Sistem & Shell",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = container.systemAndShellLabel,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
+                // Kanan
+                if (!isExpanded && isAccordionActive) {
+                    // Mode Ringkas: Tombol Cepat Terminal (34.dp), Desktop (34.dp), ExpandMore icon
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        MetadataItem(
-                            label = "Arsitektur",
-                            value = container.architecture,
-                            modifier = Modifier.weight(1f)
+                        QuickActionButton(
+                            onClick = onOpenTerminal,
+                            enabled = container.rootfsReady,
+                            icon = Icons.Outlined.Terminal,
+                            contentDescription = "Terminal Cepat",
+                            accentColor = Color(0xFF22D3EE)
                         )
-                        MetadataItem(
-                            label = "Ukuran Disk",
-                            value = container.storageSizeLabel,
-                            modifier = Modifier.weight(1f)
+                        QuickActionButton(
+                            onClick = onOpenDesktop,
+                            enabled = container.rootfsReady,
+                            icon = Icons.Outlined.DesktopWindows,
+                            contentDescription = "Desktop Cepat",
+                            accentColor = Color(0xFF6366F1)
                         )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        MetadataItem(
-                            label = "Desktop",
-                            value = container.desktopLabel,
-                            modifier = Modifier.weight(1f)
-                        )
-                        MetadataItem(
-                            label = "Cache",
-                            value = container.reclaimableCacheLabel,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                }
-            }
-
-            val anyRunning = container.terminalCount > 0 || container.isGuiActive
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onOpenTerminal,
-                    enabled = container.rootfsReady,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Terminal,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (container.isSessionRunning) "Lanjutkan" else "Terminal",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-
-                FilledTonalButton(
-                    onClick = onOpenDesktop,
-                    enabled = container.rootfsReady,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DesktopWindows,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (container.isDesktopRunning) "Lihat GUI" else "Desktop",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-
-                if (anyRunning) {
-                    OutlinedButton(
-                        onClick = onStopSession,
-                        modifier = Modifier.height(44.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp)
-                    ) {
                         Icon(
-                            imageVector = Icons.Rounded.Stop,
-                            contentDescription = "Stop",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(18.dp)
+                            imageVector = Icons.Rounded.ExpandMore,
+                            contentDescription = "Buka Detail",
+                            tint = Color(0xFF8B98A9),
+                            modifier = Modifier
+                                .size(22.dp)
+                                .rotate(rotationAngle)
                         )
+                    }
+                } else {
+                    // Mode Terbuka (Full Card Header Right Side)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            StatusBadge(
+                                terminalCount = container.terminalCount,
+                                isGuiActive = container.isGuiActive
+                            )
+
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ActionIconButton(
+                                    onClick = onOpenEditor,
+                                    icon = Icons.Outlined.Code,
+                                    contentDescription = "Editor Kode",
+                                    accentColor = Color(0xFF38BDF8)
+                                )
+                                ActionIconButton(
+                                    onClick = onCleanCache,
+                                    icon = Icons.Outlined.CleaningServices,
+                                    contentDescription = "Bersihkan Cache",
+                                    accentColor = Color(0xFF94A3B8)
+                                )
+                                ActionIconButton(
+                                    onClick = onOpenSettings,
+                                    icon = Icons.Outlined.Settings,
+                                    contentDescription = "Pengaturan",
+                                    accentColor = Color(0xFF94A3B8)
+                                )
+                                ActionIconButton(
+                                    onClick = onDelete,
+                                    icon = Icons.Outlined.Delete,
+                                    contentDescription = "Hapus Kontainer",
+                                    accentColor = Color(0xFFF43F5E)
+                                )
+                            }
+                        }
+
+                        if (isAccordionActive) {
+                            Icon(
+                                imageVector = Icons.Rounded.ExpandMore,
+                                contentDescription = "Tutup Detail",
+                                tint = Color(0xFF8B98A9),
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .rotate(rotationAngle)
+                            )
+                        }
                     }
                 }
             }
+
+            // Animated Visibility untuk Bagian Detail Kartu Penuh
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Panel Info Spesifikasi (tengah)
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White.copy(alpha = 0.03f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.06f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            // Bagian atas: label "Sistem & Shell" + nilai
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Sistem & Shell",
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF8B98A9)
+                                )
+                                Text(
+                                    text = container.systemAndShellLabel,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            HorizontalDivider(
+                                color = Color.White.copy(alpha = 0.06f),
+                                thickness = 1.dp
+                            )
+
+                            // Grid 2x2
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                // Arsitektur
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Arsitektur",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF8B98A9)
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Memory,
+                                            contentDescription = null,
+                                            tint = Color(0xFF94A3B8),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = container.architecture,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                // Ukuran Disk
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Ukuran Disk",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF8B98A9)
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Storage,
+                                            contentDescription = null,
+                                            tint = Color(0xFF94A3B8),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = container.storageSizeLabel,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    val progress = remember(container.id, container.storageSizeBytes) {
+                                        val maxBytes = 10L * 1024 * 1024 * 1024
+                                        if (container.storageSizeBytes > 0) {
+                                            (container.storageSizeBytes.toFloat() / maxBytes).coerceIn(0.05f, 1f)
+                                        } else 0.05f
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(4.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(Color(0xFF262F3F))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(progress)
+                                                .fillMaxHeight()
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(Color(0xFF22D3EE))
+                                        )
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                // Desktop
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Desktop",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF8B98A9)
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (container.desktopLabel.equals("CLI Only", ignoreCase = true)) {
+                                                Icons.Outlined.Terminal
+                                            } else {
+                                                Icons.Outlined.DesktopWindows
+                                            },
+                                            contentDescription = null,
+                                            tint = Color(0xFF94A3B8),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = container.desktopLabel,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+
+                                // Cache
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "Cache",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF8B98A9)
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Dns,
+                                            contentDescription = null,
+                                            tint = Color(0xFF94A3B8),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = if (container.reclaimableCacheLabel.isNotBlank()) container.reclaimableCacheLabel else "< 1 MB",
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Tombol Aksi Utama (Terminal & Desktop)
+                    val anyRunning = container.terminalCount > 0 || container.isGuiActive
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            onClick = onOpenTerminal,
+                            enabled = container.rootfsReady,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Transparent
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(
+                                        brush = Brush.horizontalGradient(
+                                            listOf(Color(0xFF22D3EE), Color(0xFF00C2FF))
+                                        ),
+                                        shape = RoundedCornerShape(10.dp)
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Terminal,
+                                        contentDescription = null,
+                                        tint = Color(0xFF07131A),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (container.isSessionRunning) "Lanjutkan" else "Terminal",
+                                        color = Color(0xFF07131A),
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        Surface(
+                            onClick = onOpenDesktop,
+                            enabled = container.rootfsReady,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color(0xFF201E42),
+                            border = BorderStroke(1.dp, Color(0xFF6366F1).copy(alpha = 0.7f))
+                        ) {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DesktopWindows,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (container.isDesktopRunning) "Lihat GUI" else "Desktop",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 14.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        if (anyRunning) {
+                            Surface(
+                                onClick = onStopSession,
+                                modifier = Modifier.size(44.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.2f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f))
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Stop,
+                                        contentDescription = "Stop",
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuickActionButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    icon: ImageVector,
+    contentDescription: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.size(34.dp),
+        shape = RoundedCornerShape(8.dp),
+        color = accentColor.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f))
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) accentColor else accentColor.copy(alpha = 0.4f),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ActionIconButton(
+    onClick: () -> Unit,
+    icon: ImageVector,
+    contentDescription: String,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.size(32.dp),
+        shape = RoundedCornerShape(8.dp),
+        color = accentColor.copy(alpha = 0.08f),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f))
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = accentColor,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }
@@ -671,19 +1000,27 @@ private fun EmptyContainerState(
         Text(
             text = "Belum ada kontainer proot",
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = "Ketuk tombol + di atas untuk membuat environment Linux baru.",
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = Color(0xFF8B98A9)
         )
         Spacer(modifier = Modifier.height(16.dp))
-        Button(onClick = onAddContainer) {
-            Icon(Icons.Rounded.Add, contentDescription = null)
+        Button(
+            onClick = onAddContainer,
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Color(0xFF22D3EE),
+                contentColor = Color(0xFF07131A)
+            )
+        ) {
+            Icon(Icons.Outlined.Add, contentDescription = null)
             Spacer(modifier = Modifier.width(6.dp))
-            Text("Tambah Kontainer")
+            Text("Tambah Kontainer", fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -694,52 +1031,19 @@ private fun StatusBadge(
     isGuiActive: Boolean
 ) {
     val isRunning = terminalCount > 0 || isGuiActive
-    val containerColor = if (isRunning) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.secondaryContainer
-    }
-    val textColor = if (isRunning) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    }
-
-    val dotAlpha = if (isRunning) {
-        val transition = rememberInfiniteTransition(label = "home_badge_pulse")
-        val alpha by transition.animateFloat(
-            initialValue = 1f,
-            targetValue = 0.3f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(
-                    durationMillis = 900,
-                    easing = FastOutSlowInEasing
-                ),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "home_badge_alpha"
-        )
-        alpha
-    } else {
-        1f
-    }
-
-    val dotColor = if (isRunning) {
-        Color(0xFF00E5CC).copy(alpha = dotAlpha)
-    } else {
-        textColor.copy(alpha = 0.7f)
-    }
-
     val badgeText = when {
-        terminalCount > 0 && isGuiActive -> "Terminal ($terminalCount) • GUI"
-        terminalCount > 0 -> "Terminal ($terminalCount)"
-        isGuiActive -> "GUI Aktif"
+        terminalCount > 0 && isGuiActive -> "Aktif ($terminalCount) • GUI"
+        terminalCount > 0 -> "Aktif ($terminalCount)"
+        isGuiActive -> "Aktif GUI"
         else -> "Siap"
     }
+    val dotColor = if (isRunning) Color(0xFF10B981) else Color(0xFF10B981).copy(alpha = 0.7f)
+    val textColor = if (isRunning) Color(0xFF34D399) else Color(0xFF34D399).copy(alpha = 0.9f)
 
     Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = containerColor
+        shape = CircleShape,
+        color = Color(0xFF0F2D22),
+        border = BorderStroke(1.dp, Color(0xFF10B981).copy(alpha = 0.5f))
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -748,41 +1052,17 @@ private fun StatusBadge(
         ) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(6.dp)
                     .clip(CircleShape)
                     .background(dotColor)
             )
             Text(
                 text = badgeText,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Medium,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = textColor
             )
         }
     }
 }
 
-@Composable
-private fun MetadataItem(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}

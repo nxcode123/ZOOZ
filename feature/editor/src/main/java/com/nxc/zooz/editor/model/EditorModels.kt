@@ -1,6 +1,7 @@
 package com.nxc.zooz.editor.model
 
 import android.net.Uri
+import com.nxc.zooz.container.model.ProotContainer
 import com.nxc.zooz.core.fs.RemovableStorageVolume
 import java.io.File
 
@@ -43,12 +44,15 @@ data class EditorTab(
     val documentUriString: String? = null,
     val bufferId: Long = -1L,
     val documentRevision: Long = 0L,
-    val lineCount: Int = 0
+    val lineCount: Int = 0,
+    val containerId: String = "",
+    val containerRootfsPath: String = ""
 )
 
 data class EditorUiState(
     val containerId: String = "",
     val containerName: String = "",
+    val containerDistro: String = "",
     val rootfsPath: String = "",
     val phoneStoragePath: String = "",
     val rootMode: ExplorerRootMode = ExplorerRootMode.CONTAINER,
@@ -63,7 +67,8 @@ data class EditorUiState(
     val safTreeUri: Uri? = null,
     val isUsingSafOtg: Boolean = false,
     val safHistoryStack: List<Uri> = emptyList(),
-    val pendingBinaryFileNode: EditorFileNode? = null
+    val pendingBinaryFileNode: EditorFileNode? = null,
+    val containers: List<ProotContainer> = emptyList()
 ) {
     val activeTab: EditorTab?
         get() = tabs.firstOrNull { it.filePath == activeTabPath }

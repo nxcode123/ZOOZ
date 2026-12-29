@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
-import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -13,15 +12,10 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.nxc.zooz.data.nativebridge.NativeEvents
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 
 class ZoozSessionService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -35,19 +29,25 @@ class ZoozSessionService : Service() {
         return when (intent?.action) {
             ACTION_STOP -> {
                 NativeEvents.onDiagnosticLog("INFO", "Service", "ZoozSessionService stop requested")
+                runCatching {
+                    onStopRequested?.invoke()
+                }
                 releaseWakeLock()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 START_NOT_STICKY
             }
             ACTION_UPDATE -> {
-                val count = intent.getIntExtra(EXTRA_ACTIVE_SESSIONS, 1).coerceAtLeast(1)
+                val count = intent.getIntExtra(EXTRA_ACTIVE_SESSIONS, activeSessionCount).coerceAtLeast(1)
+                activeSessionCount = count
                 updateNotification(count)
                 START_STICKY
             }
             else -> {
-                NativeEvents.onDiagnosticLog("INFO", "Service", "ZoozSessionService started foreground notification")
-                val notification = buildNotification(activeSessions = 1)
+                val count = intent?.getIntExtra(EXTRA_ACTIVE_SESSIONS, activeSessionCount)?.coerceAtLeast(1) ?: activeSessionCount
+                activeSessionCount = count
+                NativeEvents.onDiagnosticLog("INFO", "Service", "ZoozSessionService started foreground notification (sessions: $count)")
+                val notification = buildNotification(activeSessions = count)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     startForeground(
                         NOTIFICATION_ID,
@@ -90,12 +90,35 @@ class ZoozSessionService : Service() {
     }
 
     private fun buildNotification(activeSessions: Int): Notification {
+        val containerId = activeContainerId
+
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (!containerId.isNullOrBlank()) {
+                putExtra("extra_container_id", containerId)
+            }
+        } ?: Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            setPackage(packageName)
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (!containerId.isNullOrBlank()) {
+                putExtra("extra_container_id", containerId)
+            }
+        }
+
+        val contentPendingIntent = PendingIntent.getActivity(
+            this,
+            100,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         val stopIntent = Intent(this, ZoozSessionService::class.java).apply {
             action = ACTION_STOP
         }
         val stopPendingIntent = PendingIntent.getService(
             this,
-            101,
+            102,
             stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -109,17 +132,17 @@ class ZoozSessionService : Service() {
             .setContentText(text)
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setContentIntent(contentPendingIntent)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Hentikan", stopPendingIntent)
             .build()
     }
 
     @SuppressLint("MissingPermission")
     private fun updateNotification(activeSessions: Int) {
-        serviceScope.launch {
-            val notification = buildNotification(activeSessions)
-            runCatching {
-                NotificationManagerCompat.from(this@ZoozSessionService).notify(NOTIFICATION_ID, notification)
-            }
+        val notification = buildNotification(activeSessions)
+        runCatching {
+            NotificationManagerCompat.from(this@ZoozSessionService).notify(NOTIFICATION_ID, notification)
         }
     }
 
@@ -130,5 +153,9 @@ class ZoozSessionService : Service() {
         const val ACTION_STOP = "com.nxc.zooz.action.STOP_SESSION_SERVICE"
         const val ACTION_UPDATE = "com.nxc.zooz.action.UPDATE_SESSION_SERVICE"
         const val EXTRA_ACTIVE_SESSIONS = "extra_active_sessions"
+
+        var activeSessionCount: Int = 1
+        var activeContainerId: String? = null
+        var onStopRequested: (() -> Unit)? = null
     }
 }

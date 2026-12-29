@@ -14,6 +14,7 @@ data class ProotContainerUi(
     val isDesktopRunning: Boolean = false,
     val terminalCount: Int = 0,
     val isGuiActive: Boolean = false,
+    val storageSizeBytes: Long = 0L,
     val storageSizeLabel: String = "Menghitung...",
     val reclaimableCacheBytes: Long = 0L,
     val reclaimableCacheLabel: String = "",

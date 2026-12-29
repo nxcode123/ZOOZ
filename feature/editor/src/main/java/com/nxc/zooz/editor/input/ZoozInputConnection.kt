@@ -51,25 +51,9 @@ class ZoozInputConnection(
     }
 
     override fun sendKeyEvent(event: KeyEvent?): Boolean {
-        if (event?.action == KeyEvent.ACTION_DOWN) {
-            when (event.keyCode) {
-                KeyEvent.KEYCODE_DEL -> {
-                    val hasSel = targetView.hasSelection
-                    val start = if (hasSel) targetView.selMinUtf16 else (cursorUtf16 - 1).coerceAtLeast(0)
-                    val end = if (hasSel) targetView.selMaxUtf16 else cursorUtf16
-                    if (start < end) {
-                        return targetView.applyTextEdit(start, end, "")
-                    }
-                    return true
-                }
-                KeyEvent.KEYCODE_ENTER -> {
-                    val handled = targetView.handleEnterKey()
-                    if (handled) return true
-                    val hasSel = targetView.hasSelection
-                    val start = if (hasSel) targetView.selMinUtf16 else cursorUtf16
-                    val end = if (hasSel) targetView.selMaxUtf16 else cursorUtf16
-                    return targetView.applyTextEdit(start, end, "\n")
-                }
+        if (event != null && event.action == KeyEvent.ACTION_DOWN) {
+            if (targetView.onKeyDown(event.keyCode, event)) {
+                return true
             }
         }
         return super.sendKeyEvent(event)

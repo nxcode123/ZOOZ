@@ -15,6 +15,8 @@ object ZoozWebViewFactory {
         desktopUa: String,
         currentUrl: String
     ): WebView {
+        WebView.setWebContentsDebuggingEnabled(com.nxc.zooz.feature.browser.BuildConfig.DEBUG)
+
         return WebView(context).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -28,6 +30,8 @@ object ZoozWebViewFactory {
                 builtInZoomControls = true
                 displayZoomControls = false
                 allowFileAccess = false
+                setSupportMultipleWindows(true)
+                javaScriptCanOpenWindowsAutomatically = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                 cacheMode = if (BrowserUrlHelper.isLocalUrl(currentUrl)) {
                     WebSettings.LOAD_NO_CACHE
@@ -47,9 +51,9 @@ object ZoozWebViewFactory {
             val delta = scrollY - oldScrollY
             if (scrollY <= 16) {
                 onVisibilityChange(true)
-            } else if (delta > 16) {
+            } else if (delta > 24) {
                 onVisibilityChange(false)
-            } else if (delta < -16) {
+            } else if (delta < -24) {
                 onVisibilityChange(true)
             }
         }

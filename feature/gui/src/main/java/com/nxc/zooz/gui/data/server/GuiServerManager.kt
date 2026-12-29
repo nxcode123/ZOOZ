@@ -135,11 +135,24 @@ class GuiServerManager(
                     appendLine("[ -s /var/lib/dbus/machine-id ] || cp /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null")
                     appendLine()
 
-                    appendLine("# 2. Prepare X11 socket directory and cleanup old X11 sessions")
-                    appendLine("pkill -9 -f Xtigervnc 2>/dev/null || true")
+                    appendLine("# 2. Prepare X11 socket directory and cleanup old X11/XFCE sessions")
+                    appendLine("DISPLAY_NUM=\"1\"")
+                    appendLine("DISPLAY_VAL=\":\$DISPLAY_NUM\"")
+                    appendLine("vncserver -kill \"\$DISPLAY_VAL\" >/dev/null 2>&1 || true")
+                    appendLine("pkill -f \"Xtigervnc.*\$DISPLAY_VAL\" >/dev/null 2>&1 || true")
+                    appendLine("pkill -f \"Xvnc.*\$DISPLAY_VAL\" >/dev/null 2>&1 || true")
+                    appendLine("for proc in xfce4-panel xfdesktop xfsettingsd xfce4-session xfwm4; do")
+                    appendLine("    pkill -TERM -f \"\$proc\" >/dev/null 2>&1 || true")
+                    appendLine("done")
+                    appendLine("sleep 0.3")
+                    appendLine("for proc in xfce4-panel xfdesktop xfsettingsd xfce4-session xfwm4; do")
+                    appendLine("    pkill -KILL -f \"\$proc\" >/dev/null 2>&1 || true")
+                    appendLine("done")
+                    appendLine("if ! pgrep -f \"Xtigervnc.*\$DISPLAY_VAL\" >/dev/null 2>&1 && ! pgrep -f \"Xvnc.*\$DISPLAY_VAL\" >/dev/null 2>&1; then")
+                    appendLine("    rm -f \"/tmp/.X\$DISPLAY_NUM-lock\" \"/tmp/.X11-unix/X\$DISPLAY_NUM\" 2>/dev/null || true")
+                    appendLine("fi")
                     appendLine("mkdir -p /tmp/.X11-unix")
                     appendLine("chmod 1777 /tmp/.X11-unix")
-                    appendLine("rm -f /tmp/.X1-lock /tmp/.X11-unix/X1 2>/dev/null || true")
                     appendLine()
                     appendLine("# 3. Detect and start VNC Server")
                     appendLine("VNC_BIN=\"\"")
@@ -169,8 +182,12 @@ class GuiServerManager(
                     appendLine()
                     appendLine("# 4. Launch Desktop Environment in background")
                     appendLine("START_CMD=\"${de.startCommand}\"")
-                    appendLine("if command -v dbus-launch >/dev/null 2>&1; then")
-                    appendLine("    dbus-launch --exit-with-session \$START_CMD &")
+                    appendLine("if echo \"\$START_CMD\" | grep -q \"dbus-run-session\"; then")
+                    appendLine("    \$START_CMD &")
+                    appendLine("elif command -v dbus-run-session >/dev/null 2>&1; then")
+                    appendLine("    dbus-run-session -- ${de.binaryRelPath.substringAfterLast("/")} &")
+                    appendLine("elif command -v dbus-launch >/dev/null 2>&1; then")
+                    appendLine("    dbus-launch --exit-with-session ${de.binaryRelPath.substringAfterLast("/")} &")
                     appendLine("else")
                     appendLine("    DE_BIN=\"${de.binaryRelPath.substringAfterLast("/")}\"")
                     appendLine("    \$DE_BIN &")
@@ -420,8 +437,40 @@ class GuiServerManager(
         }
     }
 
-    private fun stopServerInternal() {
+    private suspend fun stopServerInternal() {
         guiAudioPlayer.stop()
+
+        val containerId = _state.value.containerId
+        if (!containerId.isNullOrBlank()) {
+            runCatching {
+                val container = rootfsRepository.getContainer(containerId)
+                if (container != null) {
+                    val rootfsDir = File(container.rootfsPath)
+                    if (rootfsDir.exists()) {
+                        File(rootfsDir, "tmp/.X1-lock").delete()
+                        File(rootfsDir, "tmp/.X11-unix/X1").delete()
+                    }
+                }
+            }
+        }
+
+        runCatching {
+            val pb = ProcessBuilder(
+                "sh", "-c",
+                "DISPLAY_NUM=\"1\"; DISPLAY_VAL=\":\$DISPLAY_NUM\"; " +
+                "vncserver -kill \"\$DISPLAY_VAL\" >/dev/null 2>&1 || true; " +
+                "pkill -f \"Xtigervnc.*\$DISPLAY_VAL\" >/dev/null 2>&1 || true; " +
+                "pkill -f \"Xvnc.*\$DISPLAY_VAL\" >/dev/null 2>&1 || true; " +
+                "for proc in xfce4-panel xfdesktop xfsettingsd xfce4-session xfwm4; do pkill -TERM -f \"\$proc\" >/dev/null 2>&1 || true; done; " +
+                "sleep 0.3; " +
+                "for proc in xfce4-panel xfdesktop xfsettingsd xfce4-session xfwm4; do pkill -KILL -f \"\$proc\" >/dev/null 2>&1 || true; done; " +
+                "if ! pgrep -f \"Xtigervnc.*\$DISPLAY_VAL\" >/dev/null 2>&1 && ! pgrep -f \"Xvnc.*\$DISPLAY_VAL\" >/dev/null 2>&1; then " +
+                "    rm -f \"/tmp/.X\$DISPLAY_NUM-lock\" \"/tmp/.X11-unix/X\$DISPLAY_NUM\" 2>/dev/null || true; " +
+                "fi"
+            )
+            pb.start().waitFor(2, TimeUnit.SECONDS)
+        }
+
         runCatching {
             prootProcess?.destroyForcibly()
         }
@@ -440,9 +489,15 @@ class GuiServerManager(
         ))
     }
 
-    private fun getLogs(): List<String> {
+    fun getLogs(): List<String> {
         return synchronized(logList) {
             logList.toList()
+        }
+    }
+
+    fun clearLogs() {
+        synchronized(logList) {
+            logList.clear()
         }
     }
 

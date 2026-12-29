@@ -29,6 +29,19 @@
     *;
 }
 
+-keep class com.nxc.zooz.data.nativebridge.NativeEditorBridge { *; }
+-keep class com.nxc.zooz.data.nativebridge.NativeAdblockBridge { *; }
+-keep class com.nxc.zooz.data.nativebridge.NativeFsBridge { *; }
+-keep class com.nxc.zooz.data.nativebridge.NativeProgressCallback { *; }
+-keep class com.nxc.zooz.data.nativebridge.** { *; }
+
+# Protect @JavascriptInterface methods (e.g. ZoozBlobDownloadBridge) for blob/data downloads under R8 minify
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keep class com.nxc.zooz.browser.engine.ZoozBlobDownloadBridge { *; }
+
 -keepclasseswithmembernames class * {
     native <methods>;
 }
+

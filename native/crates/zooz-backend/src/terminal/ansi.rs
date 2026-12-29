@@ -57,27 +57,57 @@ impl<'a> Perform for AnsiHandler<'a> {
 
         match action {
             'A' => {
-                // Cursor Up
+                // Cursor Up (CUU)
                 let n = first_param(1) as i32;
                 self.grid.move_cursor_relative(-n, 0);
             }
             'B' => {
-                // Cursor Down
+                // Cursor Down (CUD)
                 let n = first_param(1) as i32;
                 self.grid.move_cursor_relative(n, 0);
             }
             'C' => {
-                // Cursor Forward
+                // Cursor Forward (CUF)
                 let n = first_param(1) as i32;
                 self.grid.move_cursor_relative(0, n);
             }
             'D' => {
-                // Cursor Backward
+                // Cursor Backward (CUB)
                 let n = first_param(1) as i32;
                 self.grid.move_cursor_relative(0, -n);
             }
+            'E' => {
+                // Cursor Next Line (CNL)
+                let n = first_param(1) as i32;
+                self.grid.move_cursor_relative(n, 0);
+                self.grid.carriage_return();
+            }
+            'F' => {
+                // Cursor Previous Line (CPL)
+                let n = first_param(1) as i32;
+                self.grid.move_cursor_relative(-n, 0);
+                self.grid.carriage_return();
+            }
+            'G' | '`' => {
+                // CHA / HPA - Cursor Horizontal Absolute (1-indexed)
+                let col = if first_param(1) > 0 {
+                    first_param(1) - 1
+                } else {
+                    0
+                } as usize;
+                self.grid.move_cursor(self.grid.cursor_y, col);
+            }
+            'd' => {
+                // VPA - Line Position Absolute (1-indexed)
+                let row = if first_param(1) > 0 {
+                    first_param(1) - 1
+                } else {
+                    0
+                } as usize;
+                self.grid.move_cursor(row, self.grid.cursor_x);
+            }
             'H' | 'f' => {
-                // Cursor Position
+                // Cursor Position (CUP / HVP) (1-indexed)
                 let row = if param_list.first().copied().unwrap_or(1) > 0 {
                     param_list.first().copied().unwrap_or(1) - 1
                 } else {
@@ -93,24 +123,29 @@ impl<'a> Perform for AnsiHandler<'a> {
                 self.grid.move_cursor(row, col);
             }
             'J' => {
-                // Erase in Display
+                // Erase in Display (ED)
                 let mode = param_list.first().copied().unwrap_or(0) as usize;
                 self.grid.erase_in_display(mode);
             }
             'K' => {
-                // Erase in Line
+                // Erase in Line (EL)
                 let mode = param_list.first().copied().unwrap_or(0) as usize;
                 self.grid.erase_in_line(mode);
             }
             'L' => {
-                // Insert Line
+                // Insert Line (IL)
                 let n = first_param(1) as usize;
                 self.grid.scroll_down(n);
             }
             'M' => {
-                // Delete Line
+                // Delete Line (DL)
                 let n = first_param(1) as usize;
                 self.grid.scroll_up(n);
+            }
+            'X' => {
+                // Erase Character (ECH)
+                let n = first_param(1) as usize;
+                self.grid.erase_characters(n);
             }
             'm' => {
                 // Select Graphic Rendition (SGR)

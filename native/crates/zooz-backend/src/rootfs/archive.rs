@@ -221,6 +221,8 @@ fn find_file_in_target(target_dir: &Path, rel_path: &Path) -> Option<PathBuf> {
     }
     None
 }
+
+fn relative_path(from: &Path, to: &Path) -> Option<PathBuf> {
     let from_components: Vec<_> = from.components().collect();
     let to_components: Vec<_> = to.components().collect();
 

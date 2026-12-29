@@ -16,7 +16,8 @@ import com.nxc.zooz.editor.input.ZoozInputConnection
 import com.nxc.zooz.editor.lexer.ViewportLexer
 import com.nxc.zooz.editor.model.EditorSettings
 import com.nxc.zooz.editor.model.SearchMatch
-import com.nxc.zooz.editor.theme.EditorTheme
+import com.nxc.zooz.editor.storage.EditorSettingsStore
+import com.nxc.zooz.editor.theme.EditorThemeModel
 import kotlin.math.roundToInt
 
 data class VisualSubLine(
@@ -32,9 +33,49 @@ data class VisualSubLine(
 class ZoozEditorCanvasView(
     context: Context,
     var bufferId: Long,
-    val settings: EditorSettings,
-    val theme: EditorTheme
+    var settings: EditorSettings,
+    var theme: EditorThemeModel
 ) : View(context) {
+
+    fun updateAppearance(newSettings: EditorSettings, newTheme: EditorThemeModel) {
+        if (settings == newSettings && theme == newTheme) return
+
+        val fontOrSizeChanged = settings.fontPreset != newSettings.fontPreset ||
+                settings.customFontPath != newSettings.customFontPath ||
+                settings.fontSizeSp != newSettings.fontSizeSp ||
+                settings.wordWrap != newSettings.wordWrap ||
+                settings.lineSpacingMultiplier != newSettings.lineSpacingMultiplier
+
+        settings = newSettings
+        theme = newTheme
+        wordWrap = newSettings.wordWrap
+
+        val newTypeface = EditorSettingsStore.loadTypeface(context, newSettings)
+        val newTextSize = (newSettings.fontSizeSp * resources.displayMetrics.scaledDensity).coerceAtLeast(1f)
+
+        textPaint.typeface = newTypeface
+        textPaint.textSize = newTextSize
+        textPaint.color = newTheme.textNormal.toInt()
+
+        tokenPaint.typeface = newTypeface
+        tokenPaint.textSize = newTextSize
+
+        gutterPaint.typeface = newTypeface
+        gutterPaint.textSize = newTextSize
+        gutterPaint.color = newTheme.gutterText.toInt()
+
+        bgPaint.color = newTheme.bg.toInt()
+        activeLineBgPaint.color = newTheme.currentLine.toInt()
+        selectionPaint.color = newTheme.selectionBg.toInt()
+        lineDividerPaint.color = newTheme.divider.toInt()
+        cursorPaint.color = newTheme.keyword.toInt()
+
+        if (fontOrSizeChanged) {
+            rebuildVisualLines()
+            requestLayout()
+        }
+        invalidate()
+    }
 
     var tabPath: String = ""
         private set
@@ -162,7 +203,7 @@ class ZoozEditorCanvasView(
     private var currentActionMode: android.view.ActionMode? = null
 
     private val lineCache = mutableMapOf<Int, String>()
-    private val lexer = ViewportLexer()
+    private val lexer = ViewportLexer(context)
     private val searchHighlights = mutableListOf<SearchMatch>()
 
     private val visualLines = mutableListOf<VisualSubLine>()
@@ -558,7 +599,36 @@ class ZoozEditorCanvasView(
 
     override fun performClick(): Boolean {
         super.performClick()
+        requestFocus()
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
         return true
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL) {
+            val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+            val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+
+            if (vScroll != 0f || hScroll != 0f) {
+                val lineHeight = (textPaint.textSize * settings.lineSpacingMultiplier).coerceAtLeast(1f)
+                val scrollFactorY = lineHeight * 3f
+                val charWidth = try { textPaint.measureText("m") } catch (_: Throwable) { 10f }
+                val scrollFactorX = charWidth.coerceAtLeast(10f) * 3f
+
+                val deltaY = (-vScroll * scrollFactorY).roundToInt()
+                val deltaX = (-hScroll * scrollFactorX).roundToInt()
+
+                val newY = (scrollY + deltaY).coerceIn(0, maxScrollY.coerceAtLeast(0))
+                val newX = if (wordWrap) 0 else (scrollX + deltaX).coerceIn(0, maxScrollX.coerceAtLeast(0))
+
+                if (newX != scrollX || newY != scrollY) {
+                    scrollTo(newX, newY)
+                    return true
+                }
+            }
+        }
+        return super.onGenericMotionEvent(event)
     }
 
     override fun computeScroll() {
@@ -628,8 +698,7 @@ class ZoozEditorCanvasView(
                     lineCache[fetchStart + idx] = lineText
                 }
             }
-        } catch (e: Throwable) {
-            android.util.Log.d("ZoozEditor", "loadViewportLines exception: ${e.message}", e)
+        } catch (_: Throwable) {
         }
     }
 
@@ -660,14 +729,7 @@ class ZoozEditorCanvasView(
         }
     }
 
-    private var lastLoggedKey = ""
-    private fun logState(w: Int, h: Int, cw: Float, lCount: Int, vCount: Int) {
-        val key = "$bufferId,$w,$h,$cw,$lCount,$vCount"
-        if (key != lastLoggedKey) {
-            lastLoggedKey = key
-            android.util.Log.d("ZoozEditor", "ZoozEditorCanvasView state: bufferId=$bufferId, width=$w, height=$h, charWidth=$cw, linesCount=$lCount, visualLinesCount=$vCount")
-        }
-    }
+
 
     fun setDocument(newBufferId: Long, newTabPath: String = "", newRevision: Long = 0L) {
         bindDocument(newBufferId, newTabPath, newRevision)
@@ -675,7 +737,6 @@ class ZoozEditorCanvasView(
 
     fun bindDocument(newBufferId: Long, newTabPath: String = "", newRevision: Long = 0L) {
         try {
-            android.util.Log.d("ZoozEditor", "ZoozEditorCanvasView.bindDocument: newBufferId=$newBufferId, newTabPath=$newTabPath, newRevision=$newRevision")
             val bufferChanged = (this.bufferId != newBufferId || (newTabPath.isNotEmpty() && this.tabPath != newTabPath))
             this.bufferId = newBufferId
             this.tabPath = newTabPath
@@ -733,8 +794,7 @@ class ZoozEditorCanvasView(
                 scrollY.coerceIn(0, validMaxY)
             )
             notifyCursorOrTextChange()
-        } catch (e: Throwable) {
-            android.util.Log.d("ZoozEditor", "bindDocument exception: ${e.message}", e)
+        } catch (_: Throwable) {
         }
     }
 
@@ -742,7 +802,6 @@ class ZoozEditorCanvasView(
         try {
             visualLines.clear()
             val charWidth = try { textPaint.measureText("m") } catch (_: Throwable) { 0f }
-            logState(width, height, charWidth, lineCount, visualLines.size)
             if (width <= 0 || height <= 0 || charWidth <= 0f) {
                 totalVisualLines = 0
                 maxScrollY = 0
@@ -757,8 +816,7 @@ class ZoozEditorCanvasView(
                 return
             }
 
-            val rawCount = if (lineCount > 0) lineCount else try { RustEditorBridge.getLineCount(bufferId) } catch (e: Throwable) {
-                android.util.Log.d("ZoozEditor", "rebuildVisualLines getLineCount error: ${e.message}", e)
+            val rawCount = if (lineCount > 0) lineCount else try { RustEditorBridge.getLineCount(bufferId) } catch (_: Throwable) {
                 0
             }
             val count = rawCount.coerceAtLeast(0)
@@ -776,8 +834,7 @@ class ZoozEditorCanvasView(
                         loadViewportLines(0, Math.max(60, count))
                     }
                     (0 until count).map { lineCache[it] ?: "" }
-                } catch (e: Throwable) {
-                    android.util.Log.d("ZoozEditor", "rebuildVisualLines getLines error: ${e.message}", e)
+                } catch (_: Throwable) {
                     emptyList()
                 }
             } else {
@@ -866,9 +923,7 @@ class ZoozEditorCanvasView(
             }
             maxScrollX = if (wordWrap) 0 else (maxLinePixelWidth + gutterWidth - width + paddingRight).coerceAtLeast(0f).toInt()
 
-            logState(width, height, charWidth, lineCount, totalVisualLines)
-        } catch (e: Throwable) {
-            android.util.Log.d("ZoozEditor", "rebuildVisualLines exception: ${e.message}", e)
+        } catch (_: Throwable) {
             totalVisualLines = 0
             maxScrollY = 0
             maxScrollX = 0
@@ -1026,6 +1081,18 @@ class ZoozEditorCanvasView(
 
         if (event.isCtrlPressed) {
             when (keyCode) {
+                KeyEvent.KEYCODE_C -> {
+                    copySelectionToClipboard()
+                    return true
+                }
+                KeyEvent.KEYCODE_X -> {
+                    cutSelectionToClipboard()
+                    return true
+                }
+                KeyEvent.KEYCODE_V -> {
+                    pasteFromClipboard()
+                    return true
+                }
                 KeyEvent.KEYCODE_S -> {
                     onSaveShortcut?.invoke()
                     return true
@@ -1046,6 +1113,16 @@ class ZoozEditorCanvasView(
                     selectAll()
                     return true
                 }
+                KeyEvent.KEYCODE_MOVE_HOME -> {
+                    clearSelectionAndSetCursor(0)
+                    return true
+                }
+                KeyEvent.KEYCODE_MOVE_END -> {
+                    val lastLine = (lineCount - 1).coerceAtLeast(0)
+                    val lastLineText = getLineText(lastLine)
+                    clearSelectionAndSetCursor(getBufferOffset(lastLine, lastLineText.length))
+                    return true
+                }
             }
         }
 
@@ -1064,6 +1141,25 @@ class ZoozEditorCanvasView(
             }
             KeyEvent.KEYCODE_DPAD_DOWN -> {
                 moveCursorDown()
+                return true
+            }
+            KeyEvent.KEYCODE_MOVE_HOME -> {
+                cursorCol = 0
+                clearSelectionAndSetCursor(getBufferOffset(cursorLine, 0))
+                return true
+            }
+            KeyEvent.KEYCODE_MOVE_END -> {
+                val lineText = getLineText(cursorLine)
+                cursorCol = lineText.length
+                clearSelectionAndSetCursor(getBufferOffset(cursorLine, cursorCol))
+                return true
+            }
+            KeyEvent.KEYCODE_PAGE_UP -> {
+                moveCursorPageUp()
+                return true
+            }
+            KeyEvent.KEYCODE_PAGE_DOWN -> {
+                moveCursorPageDown()
                 return true
             }
             KeyEvent.KEYCODE_DEL -> {
@@ -1088,6 +1184,24 @@ class ZoozEditorCanvasView(
                 val hasSel = hasSelection
                 val start = if (hasSel) selMinUtf16 else getBufferOffset(cursorLine, cursorCol)
                 val end = if (hasSel) selMaxUtf16 else start
+
+                val lineText = getLineText(cursorLine)
+                val prefixWord = getWordBeforeCursor(lineText, cursorCol)
+                if (prefixWord.isNotEmpty()) {
+                    val snippets = com.nxc.zooz.editor.plugin.vsix.VsixSnippetImporter.loadAllSnippets(context)
+                    val matched = snippets.firstOrNull { snip ->
+                        snip.prefix.any { it.equals(prefixWord, ignoreCase = false) }
+                    }
+                    if (matched != null) {
+                        val expansion = com.nxc.zooz.editor.plugin.vsix.VsixSnippetImporter.expandSnippet(matched.body)
+                        val wordStart = start - prefixWord.length
+                        if (wordStart >= 0) {
+                            applyTextEdit(wordStart, end, expansion.expandedText)
+                            return true
+                        }
+                    }
+                }
+
                 applyTextEdit(start, end, "    ")
                 return true
             }
@@ -1140,11 +1254,28 @@ class ZoozEditorCanvasView(
         }
     }
 
+    private fun moveCursorPageUp() {
+        val lineHeight = (textPaint.textSize * settings.lineSpacingMultiplier).coerceAtLeast(1f)
+        val pageLines = ((height / lineHeight).toInt()).coerceAtLeast(1)
+        val newLine = (cursorLine - pageLines).coerceAtLeast(0)
+        val maxCol = (lineCache[newLine] ?: getLineText(newLine)).length
+        val newCol = cursorCol.coerceIn(0, maxCol)
+        clearSelectionAndSetCursor(getBufferOffset(newLine, newCol))
+    }
+
+    private fun moveCursorPageDown() {
+        val lineHeight = (textPaint.textSize * settings.lineSpacingMultiplier).coerceAtLeast(1f)
+        val pageLines = ((height / lineHeight).toInt()).coerceAtLeast(1)
+        val newLine = (cursorLine + pageLines).coerceAtMost((lineCount - 1).coerceAtLeast(0))
+        val maxCol = (lineCache[newLine] ?: getLineText(newLine)).length
+        val newCol = cursorCol.coerceIn(0, maxCol)
+        clearSelectionAndSetCursor(getBufferOffset(newLine, newCol))
+    }
+
     override fun onDraw(canvas: AndroidCanvas) {
         super.onDraw(canvas)
         try {
             val charWidth = try { textPaint.measureText("m") } catch (_: Throwable) { 0f }
-            logState(width, height, charWidth, lineCount, totalVisualLines)
             if (width <= 0 || height <= 0 || charWidth <= 0f) return
 
             val leftEdge = scrollX.toFloat()
@@ -1280,5 +1411,19 @@ class ZoozEditorCanvasView(
         } catch (_: Throwable) {
             // Guard against any canvas drawing error
         }
+    }
+
+    private fun getLineText(lineIndex: Int): String {
+        val lines = RustEditorBridge.getLines(bufferId, lineIndex, 1)
+        return if (lines.isNotEmpty()) lines[0] else ""
+    }
+
+    private fun getWordBeforeCursor(lineText: String, col: Int): String {
+        val safeCol = col.coerceIn(0, lineText.length)
+        var start = safeCol
+        while (start > 0 && (lineText[start - 1].isLetterOrDigit() || lineText[start - 1] == '_')) {
+            start--
+        }
+        return lineText.substring(start, safeCol)
     }
 }

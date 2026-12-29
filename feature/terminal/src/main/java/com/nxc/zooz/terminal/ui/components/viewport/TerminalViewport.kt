@@ -59,6 +59,7 @@ import androidx.compose.ui.zIndex
 import com.nxc.zooz.core.theme.TerminalCursorColor
 import com.nxc.zooz.data.nativebridge.TerminalViewportState
 import com.nxc.zooz.terminal.ui.components.input.TerminalInputField
+import com.nxc.zooz.terminal.ui.components.input.TerminalInputView
 import com.nxc.zooz.terminal.ui.components.input.TerminalPos
 import com.nxc.zooz.terminal.ui.components.input.TerminalSelectionHelper
 import com.nxc.zooz.terminal.ui.components.input.TerminalSelectionToolbar
@@ -91,6 +92,7 @@ fun TerminalViewport(
 
     var scrollOffsetLines by remember { mutableIntStateOf(0) }
     var pendingUrlToOpen by remember { mutableStateOf<String?>(null) }
+    var terminalInputView by remember { mutableStateOf<TerminalInputView?>(null) }
 
     val totalLines = viewportState?.lines?.size ?: 0
     var prevTotalLines by remember { mutableIntStateOf(totalLines) }
@@ -188,6 +190,7 @@ fun TerminalViewport(
                 onOpenUrl = { url -> pendingUrlToOpen = url },
                 onRequestFocusAndKeyboard = {
                     focusRequester.requestFocus()
+                    terminalInputView?.showSoftInput()
                     keyboardController?.show()
                 },
                 onZoomFont = onZoomFont,
@@ -217,7 +220,10 @@ fun TerminalViewport(
             ctrlActive = ctrlActive,
             altActive = altActive,
             onResetCtrl = onResetCtrl,
-            onResetAlt = onResetAlt
+            onResetAlt = onResetAlt,
+            onViewCreated = { view ->
+                terminalInputView = view
+            }
         )
 
         TerminalCanvas(

@@ -10,13 +10,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.nxc.zooz.editor.model.EditorSettings
 import com.nxc.zooz.editor.plugin.manager.EditorPluginManager
 import com.nxc.zooz.editor.renderer.ZoozEditorCanvasView
-import com.nxc.zooz.editor.theme.EditorTheme
+import com.nxc.zooz.editor.theme.EditorThemeModel
 
 @Composable
 fun ZoozCodeEditor(
     bufferId: Long,
     settings: EditorSettings,
-    theme: EditorTheme,
+    theme: EditorThemeModel,
     modifier: Modifier = Modifier,
     tabPath: String = "",
     documentRevision: Long = 0L,
@@ -52,6 +52,7 @@ fun ZoozCodeEditor(
             factory = { view },
             update = { canvasView ->
                 canvasView.pluginManager = pluginManager
+                canvasView.updateAppearance(settings, theme)
                 canvasView.wordWrap = settings.wordWrap
                 canvasView.onCursorOrTextChange = onCursorOrTextChange
                 canvasView.onDocumentEdited = onDocumentEdited

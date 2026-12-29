@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class TerminalSessionRepositoryImpl(
@@ -194,6 +195,22 @@ class TerminalSessionRepositoryImpl(
             _activeSessionId.value = sessionOrder.lastOrNull()
         }
         updateContainerTerminalCounts(list)
+
+        val activeCount = list.count { it.status == SessionStatus.RUNNING || it.status == SessionStatus.STARTING }
+        if (activeCount > 0) {
+            runCatching {
+                ZoozSessionService.activeSessionCount = activeCount
+                val activeSession = list.find { it.sessionId == _activeSessionId.value } ?: list.firstOrNull()
+                ZoozSessionService.activeContainerId = activeSession?.containerId
+                val intent = Intent(context, ZoozSessionService::class.java).apply {
+                    action = ZoozSessionService.ACTION_UPDATE
+                    putExtra(ZoozSessionService.EXTRA_ACTIVE_SESSIONS, activeCount)
+                }
+                context.startService(intent)
+            }
+        } else if (list.isEmpty() || activeCount == 0) {
+            stopForegroundSessionService()
+        }
     }
 
     private fun updateContainerTerminalCounts(list: List<TerminalSessionState>) {
@@ -215,8 +232,18 @@ class TerminalSessionRepositoryImpl(
 
     private fun startForegroundSessionService() {
         runCatching {
+            val count = _sessions.value.count { it.status == SessionStatus.RUNNING || it.status == SessionStatus.STARTING }.coerceAtLeast(1)
+            ZoozSessionService.activeSessionCount = count
+            val activeSession = _sessions.value.find { it.sessionId == _activeSessionId.value } ?: _sessions.value.firstOrNull()
+            ZoozSessionService.activeContainerId = activeSession?.containerId
+            ZoozSessionService.onStopRequested = {
+                appScope.launch(dispatchers.io) {
+                    closeAllSessions(force = true)
+                }
+            }
             val intent = Intent(context, ZoozSessionService::class.java).apply {
                 action = ZoozSessionService.ACTION_START
+                putExtra(ZoozSessionService.EXTRA_ACTIVE_SESSIONS, count)
             }
             ContextCompat.startForegroundService(context, intent)
         }

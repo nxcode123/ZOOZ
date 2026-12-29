@@ -163,6 +163,7 @@ class HomeViewModel(
                 isDesktopRunning = isDesktopRunning,
                 terminalCount = terminalCount,
                 isGuiActive = isGuiActive,
+                storageSizeBytes = info?.totalBytes ?: 0L,
                 storageSizeLabel = storageLabel,
                 reclaimableCacheBytes = info?.reclaimableCacheBytes ?: 0L,
                 reclaimableCacheLabel = cacheLabel,

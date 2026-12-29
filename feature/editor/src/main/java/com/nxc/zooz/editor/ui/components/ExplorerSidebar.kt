@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -21,23 +23,44 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nxc.zooz.container.model.ProotContainer
 import com.nxc.zooz.core.fs.RemovableStorageVolume
 import com.nxc.zooz.core.permission.PermissionChecker
 import com.nxc.zooz.editor.model.EditorFileNode
 import com.nxc.zooz.editor.model.ExplorerClipboard
 import com.nxc.zooz.editor.model.ExplorerClipboardMode
 import com.nxc.zooz.editor.model.ExplorerRootMode
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import java.io.File
+
+fun distroAccentColor(label: String): Color {
+    val lower = label.lowercase()
+    return when {
+        lower.contains("ubuntu") -> Color(0xFFF97316)
+        lower.contains("kali") -> Color(0xFF3B82F6)
+        lower.contains("alpine") -> Color(0xFF22D3EE)
+        lower.contains("debian") -> Color(0xFFEC4899)
+        lower.contains("arch") -> Color(0xFF38BDF8)
+        lower.contains("fedora") -> Color(0xFF60A5FA)
+        else -> Color(0xFF22D3EE)
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExplorerSidebar(
     containerName: String,
+    activeContainerId: String,
+    containers: List<ProotContainer>,
+    onSelectContainer: (String) -> Unit,
     currentDirPath: String,
     rootfsPath: String,
     rootMode: ExplorerRootMode,
@@ -74,18 +97,30 @@ fun ExplorerSidebar(
         onSwitchRoot(ExplorerRootMode.PHONE_STORAGE)
     }
 
+    var showContainerMenu by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxHeight()
             .background(Color(0xFF0B0E14))
             .padding(12.dp)
     ) {
-        Text(
-            text = containerName,
-            style = MaterialTheme.typography.titleSmall,
-            color = Color(0xFFE6EDF3),
-            fontWeight = FontWeight.Bold
-        )
+        Box(modifier = Modifier.wrapContentSize()) {
+            Text(
+                text = containerName,
+                style = MaterialTheme.typography.titleSmall,
+                color = Color(0xFFE6EDF3),
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (rootMode == ExplorerRootMode.CONTAINER) {
+                            showContainerMenu = !showContainerMenu
+                        }
+                    }
+                    .padding(vertical = 2.dp)
+            )
+        }
         Spacer(modifier = Modifier.height(8.dp))
 
         // Root Switcher Tabs/Chips: Linux, Internal, OTG
@@ -93,24 +128,142 @@ fun ExplorerSidebar(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            FilterChip(
-                selected = rootMode == ExplorerRootMode.CONTAINER,
-                onClick = { onSwitchRoot(ExplorerRootMode.CONTAINER) },
-                label = { Text("Linux", fontSize = 10.sp) },
-                modifier = Modifier.weight(1f)
-            )
+            Box(modifier = Modifier.weight(1f)) {
+                FilterChip(
+                    selected = rootMode == ExplorerRootMode.CONTAINER,
+                    onClick = {
+                        if (rootMode == ExplorerRootMode.CONTAINER) {
+                            showContainerMenu = !showContainerMenu
+                        } else {
+                            onSwitchRoot(ExplorerRootMode.CONTAINER)
+                            showContainerMenu = true
+                        }
+                    },
+                    label = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            val activeContainer = containers.firstOrNull { it.id == activeContainerId }
+                            val distroColor = distroAccentColor(activeContainer?.let { "${it.name} ${it.distroLabel}" } ?: containerName)
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(distroColor, CircleShape)
+                            )
+                            Text(
+                                text = containerName,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                contentDescription = "Select Container",
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .graphicsLayer(rotationZ = if (showContainerMenu) 180f else 0f)
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             FilterChip(
                 selected = rootMode == ExplorerRootMode.PHONE_STORAGE,
-                onClick = { onSwitchRoot(ExplorerRootMode.PHONE_STORAGE) },
-                label = { Text("Internal", fontSize = 10.sp) },
+                onClick = {
+                    onSwitchRoot(ExplorerRootMode.PHONE_STORAGE)
+                    showContainerMenu = false
+                },
+                label = { Text("Internal", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.weight(1f)
             )
             FilterChip(
                 selected = rootMode == ExplorerRootMode.USB_OTG,
-                onClick = { onSwitchRoot(ExplorerRootMode.USB_OTG) },
-                label = { Text("OTG", fontSize = 10.sp) },
+                onClick = {
+                    onSwitchRoot(ExplorerRootMode.USB_OTG)
+                    showContainerMenu = false
+                },
+                label = { Text("OTG", fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 modifier = Modifier.weight(1f)
             )
+        }
+
+        AnimatedVisibility(
+            visible = showContainerMenu,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                color = Color(0xFF141A24),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    containers.forEach { container ->
+                        val isActive = container.id == activeContainerId
+                        val distroColor = distroAccentColor("${container.name} ${container.distroLabel}")
+                        
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (isActive) distroColor.copy(alpha = 0.14f) else Color.Transparent)
+                                .clickable {
+                                    showContainerMenu = false
+                                    onSelectContainer(container.id)
+                                }
+                                .padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (isActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(2.5.dp)
+                                        .height(20.dp)
+                                        .background(distroColor, RoundedCornerShape(2.dp))
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .background(distroColor, CircleShape)
+                                )
+                            }
+
+                            Text(
+                                text = container.name,
+                                color = if (isActive) Color(0xFFE6EDF3) else Color(0xFFCBD5E1),
+                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            if (isActive) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Active",
+                                    tint = distroColor,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         val displayPath = remember(currentDirPath, rootMode, rootfsPath, selectedOtgRoot, otgVolumes, isUsingSafOtg) {

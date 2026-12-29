@@ -13,7 +13,7 @@ enum class DesktopEnvironment(
         label = "XFCE4",
         subtitle = "Seimbang, stabil & fitur lengkap (Rekomendasi)",
         binaryRelPath = "usr/bin/startxfce4",
-        startCommand = "dbus-launch --exit-with-session startxfce4",
+        startCommand = "dbus-run-session -- startxfce4",
         ubuntuPackages = "xfce4 xfce4-terminal dbus-x11",
         alpinePackages = "xfce4 xfce4-terminal",
         archPackages = "xfce4 xfce4-terminal"

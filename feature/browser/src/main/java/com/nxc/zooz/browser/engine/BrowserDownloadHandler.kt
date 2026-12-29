@@ -26,8 +26,10 @@ import java.io.FileOutputStream
 import java.net.URLDecoder
 
 class ZoozBlobDownloadBridge(
-    private val context: Context
+    context: Context
 ) {
+    private val context: Context = context.applicationContext
+
     @JavascriptInterface
     fun processDataUrl(
         dataUrl: String,
@@ -39,10 +41,13 @@ class ZoozBlobDownloadBridge(
         if (!targetDirPath.isNullOrEmpty() && !downloadId.isNullOrEmpty()) {
             val targetDir = File(targetDirPath)
             val name = filename?.takeIf { it.isNotBlank() } ?: "download_${System.currentTimeMillis()}"
+            val safeName = BrowserDownloadHandler.cleanFilename(name)
+            val outputFile = File(targetDir, safeName)
+            if (!outputFile.canonicalPath.startsWith(targetDir.canonicalPath + File.separator)) return
             CoroutineScope(Dispatchers.IO).launch {
                 BrowserDownloadHandler.saveDataUriToContainer(
                     dataUri = dataUrl,
-                    outputFile = File(targetDir, name),
+                    outputFile = outputFile,
                     downloadId = downloadId
                 )
             }
@@ -195,38 +200,46 @@ class BrowserDownloadHandler(
             return null
         }
 
-        suspend fun downloadToContainer(
+        fun downloadToContainer(
             context: Context,
             url: String,
             fileName: String,
             userAgent: String?,
             targetDir: File,
             downloadId: String
-        ) = withContext(Dispatchers.IO) {
-            runCatching {
-                if (!targetDir.exists()) {
-                    targetDir.mkdirs()
-                }
-                val outputFile = File(targetDir, fileName)
-
-                if (url.startsWith("data:")) {
-                    saveDataUriToContainer(url, outputFile, downloadId)
-                } else if (url.startsWith("http://") || url.startsWith("https://")) {
-                    downloadHttpToContainer(context, url, userAgent, outputFile, downloadId)
-                } else {
-                    error("Skema unduhan tidak didukung: $url")
-                }
-            }.onSuccess { finalFile ->
-                val finalPath = finalFile.absolutePath
-                val finalName = finalFile.name
-                BrowserDownloadStore.markCompleted(downloadId, finalPath)
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "Berhasil mengunduh $finalName ke container", Toast.LENGTH_SHORT).show()
-                }
-            }.onFailure { ex ->
-                BrowserDownloadStore.markFailed(downloadId, ex.message ?: "Gagal mengunduh")
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "Gagal mengunduh ke container: ${ex.message}", Toast.LENGTH_SHORT).show()
+        ) {
+            if (url.startsWith("http://") || url.startsWith("https://")) {
+                BrowserDownloadService.startDownload(
+                    context = context,
+                    downloadId = downloadId,
+                    url = url,
+                    fileName = fileName,
+                    userAgent = userAgent,
+                    targetDir = targetDir
+                )
+            } else {
+                CoroutineScope(Dispatchers.IO).launch {
+                    runCatching {
+                        if (!targetDir.exists()) {
+                            targetDir.mkdirs()
+                        }
+                        val outputFile = File(targetDir, fileName)
+                        if (url.startsWith("data:")) {
+                            saveDataUriToContainer(url, outputFile, downloadId)
+                        } else {
+                            error("Skema unduhan tidak didukung: $url")
+                        }
+                    }.onSuccess { finalFile ->
+                        BrowserDownloadStore.markCompleted(downloadId, finalFile.absolutePath)
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, "Berhasil mengunduh ${finalFile.name} ke container", Toast.LENGTH_SHORT).show()
+                        }
+                    }.onFailure { ex ->
+                        BrowserDownloadStore.markFailed(downloadId, ex.message ?: "Gagal mengunduh")
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, "Gagal mengunduh ke container: ${ex.message}", Toast.LENGTH_SHORT).show()
+                        }
+                    }
                 }
             }
         }
@@ -241,100 +254,127 @@ class BrowserDownloadHandler(
             var currentUrl = urlString
             val ua = userAgent.takeIf { !it.isNullOrBlank() } ?: ZoozWebViewFactory.getMobileUserAgent(context)
 
-            var connection: java.net.HttpURLConnection
+            var connection: java.net.HttpURLConnection? = null
             var redirects = 0
 
-            while (true) {
-                val u = java.net.URL(currentUrl)
-                connection = u.openConnection() as java.net.HttpURLConnection
-                connection.requestMethod = "GET"
-                connection.connectTimeout = 15000
-                connection.readTimeout = 30000
-                connection.instanceFollowRedirects = true
+            try {
+                while (true) {
+                    val u = java.net.URL(currentUrl)
+                    val conn = u.openConnection() as java.net.HttpURLConnection
+                    connection = conn
+                    conn.requestMethod = "GET"
+                    conn.connectTimeout = 15000
+                    conn.readTimeout = 30000
+                    conn.instanceFollowRedirects = true
 
-                if (!ua.isNullOrBlank()) {
-                    connection.setRequestProperty("User-Agent", ua)
-                }
-                val cookie = CookieManager.getInstance().getCookie(currentUrl)
-                if (!cookie.isNullOrBlank()) {
-                    connection.setRequestProperty("Cookie", cookie)
-                }
-
-                val status = connection.responseCode
-                if (status in 300..399 && redirects < 5) {
-                    val location = connection.getHeaderField("Location")
-                    if (!location.isNullOrBlank()) {
-                        currentUrl = java.net.URL(u, location).toString()
-                        redirects++
-                        connection.disconnect()
-                        continue
+                    if (!ua.isNullOrBlank()) {
+                        conn.setRequestProperty("User-Agent", ua)
                     }
-                }
-                if (status !in 200..299) {
-                    error("HTTP Error $status: ${connection.responseMessage}")
-                }
-                break
-            }
+                    val cookie = CookieManager.getInstance().getCookie(currentUrl)
+                    if (!cookie.isNullOrBlank()) {
+                        conn.setRequestProperty("Cookie", cookie)
+                    }
 
-            val contentLength = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                connection.contentLengthLong
-            } else {
-                connection.contentLength.toLong()
-            }
-            val totalBytes = if (contentLength > 0) contentLength else -1L
-            BrowserDownloadStore.updateProgress(downloadId, 0L, totalBytes)
-
-            var targetFile = outputFile
-            connection.inputStream.use { input ->
-                val headerBuffer = ByteArray(64)
-                var headerReadCount = 0
-                while (headerReadCount < headerBuffer.size) {
-                    val r = input.read(headerBuffer, headerReadCount, headerBuffer.size - headerReadCount)
-                    if (r == -1) break
-                    headerReadCount += r
+                    val status = conn.responseCode
+                    if (status in 300..399 && redirects < 5) {
+                        val location = conn.getHeaderField("Location")
+                        if (!location.isNullOrBlank()) {
+                            currentUrl = java.net.URL(u, location).toString()
+                            redirects++
+                            conn.disconnect()
+                            connection = null
+                            continue
+                        }
+                    }
+                    if (status !in 200..299) {
+                        error("HTTP Error $status: ${conn.responseMessage}")
+                    }
+                    break
                 }
-                val actualHeaderBytes = if (headerReadCount < headerBuffer.size) {
-                    headerBuffer.copyOf(headerReadCount)
+
+                val activeConnection = connection
+                val contentLength = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    activeConnection.contentLengthLong
                 } else {
-                    headerBuffer
+                    activeConnection.contentLength.toLong()
+                }
+                val totalBytes = if (contentLength > 0) contentLength else -1L
+
+                var lastUpdateTime = 0L
+                var lastUpdatedBytes = 0L
+
+                fun maybeUpdateProgress(downloaded: Long, isDone: Boolean = false) {
+                    val now = System.currentTimeMillis()
+                    val timePassed = (now - lastUpdateTime) >= 200
+                    val progressPassed = if (totalBytes > 0) {
+                        (downloaded * 100 / totalBytes) - (lastUpdatedBytes * 100 / totalBytes) >= 1
+                    } else {
+                        false
+                    }
+                    if (isDone || timePassed || progressPassed) {
+                        BrowserDownloadStore.updateProgress(downloadId, downloaded, totalBytes)
+                        lastUpdateTime = now
+                        lastUpdatedBytes = downloaded
+                    }
                 }
 
-                val detectedMeta = detectFileMetaFromBytes(actualHeaderBytes)
-                if (detectedMeta != null) {
-                    val currentName = targetFile.name
-                    if (currentName.endsWith(".bin", ignoreCase = true) || !currentName.contains('.')) {
-                        val baseName = currentName.substringBeforeLast('.')
-                        val newName = if (baseName.isNotBlank() && !currentName.contains('.')) {
-                            "$currentName.${detectedMeta.extension}"
-                        } else if (baseName.isNotBlank()) {
-                            "$baseName.${detectedMeta.extension}"
-                        } else {
-                            "download_${System.currentTimeMillis()}.${detectedMeta.extension}"
+                maybeUpdateProgress(0L, isDone = false)
+
+                var targetFile = outputFile
+                activeConnection.inputStream.use { input ->
+                    val headerBuffer = ByteArray(64)
+                    var headerReadCount = 0
+                    while (headerReadCount < headerBuffer.size) {
+                        val r = input.read(headerBuffer, headerReadCount, headerBuffer.size - headerReadCount)
+                        if (r == -1) break
+                        headerReadCount += r
+                    }
+                    val actualHeaderBytes = if (headerReadCount < headerBuffer.size) {
+                        headerBuffer.copyOf(headerReadCount)
+                    } else {
+                        headerBuffer
+                    }
+
+                    val detectedMeta = detectFileMetaFromBytes(actualHeaderBytes)
+                    if (detectedMeta != null) {
+                        val currentName = targetFile.name
+                        if (currentName.endsWith(".bin", ignoreCase = true) || !currentName.contains('.')) {
+                            val baseName = currentName.substringBeforeLast('.')
+                            val newName = if (baseName.isNotBlank() && !currentName.contains('.')) {
+                                "$currentName.${detectedMeta.extension}"
+                            } else if (baseName.isNotBlank()) {
+                                "$baseName.${detectedMeta.extension}"
+                            } else {
+                                "download_${System.currentTimeMillis()}.${detectedMeta.extension}"
+                            }
+                            val parentDir = targetFile.parentFile
+                            if (parentDir != null) {
+                                targetFile = File(parentDir, newName)
+                            }
                         }
-                        val parentDir = targetFile.parentFile
-                        if (parentDir != null) {
-                            targetFile = File(parentDir, newName)
+                    }
+
+                    FileOutputStream(targetFile).use { output ->
+                        if (actualHeaderBytes.isNotEmpty()) {
+                            output.write(actualHeaderBytes)
                         }
+                        var totalDownloaded = actualHeaderBytes.size.toLong()
+                        maybeUpdateProgress(totalDownloaded, isDone = false)
+
+                        val buffer = ByteArray(32 * 1024)
+                        var bytesRead: Int
+                        while (input.read(buffer).also { bytesRead = it } != -1) {
+                            output.write(buffer, 0, bytesRead)
+                            totalDownloaded += bytesRead
+                            maybeUpdateProgress(totalDownloaded, isDone = false)
+                        }
+                        maybeUpdateProgress(totalDownloaded, isDone = true)
                     }
                 }
-
-                FileOutputStream(targetFile).use { output ->
-                    if (actualHeaderBytes.isNotEmpty()) {
-                        output.write(actualHeaderBytes)
-                    }
-                    var totalDownloaded = actualHeaderBytes.size.toLong()
-                    BrowserDownloadStore.updateProgress(downloadId, totalDownloaded, totalBytes)
-
-                    val buffer = ByteArray(32 * 1024)
-                    var bytesRead: Int
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        output.write(buffer, 0, bytesRead)
-                        totalDownloaded += bytesRead
-                        BrowserDownloadStore.updateProgress(downloadId, totalDownloaded, totalBytes)
-                    }
-                }
+                return targetFile
+            } finally {
+                connection?.disconnect()
             }
-            return targetFile
         }
 
         fun saveDataUriToContainer(
@@ -375,7 +415,25 @@ class BrowserDownloadHandler(
             }
 
             val totalBytes = bytes.size.toLong()
-            BrowserDownloadStore.updateProgress(downloadId, 0L, totalBytes)
+            var lastUpdateTime = 0L
+            var lastUpdatedBytes = 0L
+
+            fun maybeUpdateProgress(downloaded: Long, isDone: Boolean = false) {
+                val now = System.currentTimeMillis()
+                val timePassed = (now - lastUpdateTime) >= 200
+                val progressPassed = if (totalBytes > 0) {
+                    (downloaded * 100 / totalBytes) - (lastUpdatedBytes * 100 / totalBytes) >= 1
+                } else {
+                    false
+                }
+                if (isDone || timePassed || progressPassed) {
+                    BrowserDownloadStore.updateProgress(downloadId, downloaded, totalBytes)
+                    lastUpdateTime = now
+                    lastUpdatedBytes = downloaded
+                }
+            }
+
+            maybeUpdateProgress(0L, isDone = false)
 
             if (finalOutputFile.parentFile?.exists() == false) {
                 finalOutputFile.parentFile?.mkdirs()
@@ -390,8 +448,9 @@ class BrowserDownloadHandler(
                     out.write(bytes, offset, length)
                     offset += length
                     bytesWritten += length
-                    BrowserDownloadStore.updateProgress(downloadId, bytesWritten, totalBytes)
+                    maybeUpdateProgress(bytesWritten, isDone = false)
                 }
+                maybeUpdateProgress(bytesWritten, isDone = true)
             }
             BrowserDownloadStore.markCompleted(downloadId, finalOutputFile.absolutePath)
             return finalOutputFile

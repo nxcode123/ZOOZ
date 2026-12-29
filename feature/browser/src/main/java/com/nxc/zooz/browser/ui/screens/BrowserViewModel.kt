@@ -133,6 +133,25 @@ class BrowserViewModel(
         setShowDownloadsSheet(true)
     }
 
+    fun setPendingNewWindowUrl(url: String?) {
+        _uiState.update { it.copy(pendingNewWindowUrl = url) }
+    }
+
+    fun setContextMenuData(data: com.nxc.zooz.browser.ui.dialogs.ContextMenuData?) {
+        _uiState.update { it.copy(contextMenuData = data) }
+    }
+
+    fun openNewWindowInCurrentTab(url: String) {
+        setPendingNewWindowUrl(null)
+        loadUrl(url)
+    }
+
+    fun openNewWindowInNewTab(url: String) {
+        setPendingNewWindowUrl(null)
+        val activeIncognito = _uiState.value.activeTab.isIncognito
+        addNewTab(url = url, isIncognito = activeIncognito)
+    }
+
     fun toggleDevPortBar() {
         val newValue = !_uiState.value.showDevPortBar
         prefs.edit().putBoolean("show_dev_port_bar", newValue).apply()
@@ -141,14 +160,14 @@ class BrowserViewModel(
 
     fun initUrl(initialUrl: String) {
         val currentTab = _uiState.value.activeTab
-        if (currentTab.url == "http://localhost:3000" && initialUrl != "http://localhost:3000") {
+        if (currentTab.url == "https://www.google.com" && initialUrl != "https://www.google.com") {
             val normalized = BrowserUrlHelper.normalizeUrl(initialUrl)
             updateActiveTab { it.copy(url = normalized) }
             _uiState.update { it.copy(urlInput = normalized) }
         }
     }
 
-    fun addNewTab(url: String = "http://localhost:3000", isIncognito: Boolean = false) {
+    fun addNewTab(url: String = "https://www.google.com", isIncognito: Boolean = false) {
         val newTabId = "tab_${System.currentTimeMillis()}"
         val normalized = BrowserUrlHelper.normalizeUrl(url)
         val newTab = BrowserTab(
@@ -185,7 +204,7 @@ class BrowserViewModel(
             val updatedTabs = state.tabs.filterNot { it.id == tabId }
             if (updatedTabs.isEmpty()) {
                 val newId = "tab_${System.currentTimeMillis()}"
-                val defaultTab = BrowserTab(id = newId, title = "Tab Baru", url = "http://localhost:3000")
+                val defaultTab = BrowserTab(id = newId, title = "Tab Baru", url = "https://www.google.com")
                 state.copy(
                     tabs = listOf(defaultTab),
                     activeTabId = newId,
@@ -319,6 +338,10 @@ class BrowserViewModel(
         _uiState.update { it.copy(showBookmarksHistorySheet = show) }
     }
 
+    fun setShowMenuSheet(show: Boolean) {
+        _uiState.update { it.copy(showMenuSheet = show) }
+    }
+
     fun setShowFindBar(show: Boolean) {
         _uiState.update { state ->
             state.copy(
@@ -399,8 +422,25 @@ class BrowserViewModel(
         _uiState.update { it.copy(logs = emptyList()) }
     }
 
+    fun toggleBrowserFullscreen() {
+        _uiState.update { it.copy(isBrowserFullscreen = !it.isBrowserFullscreen) }
+    }
+
+    fun setBrowserFullscreen(enabled: Boolean) {
+        _uiState.update { it.copy(isBrowserFullscreen = enabled) }
+    }
+
     fun saveActiveTabWebViewState(bundle: Bundle?) {
         updateActiveTab { it.copy(webViewSavedState = bundle) }
+    }
+
+    fun saveTabWebViewState(tabId: String, bundle: Bundle?) {
+        _uiState.update { state ->
+            val updatedTabs = state.tabs.map { tab ->
+                if (tab.id == tabId) tab.copy(webViewSavedState = bundle) else tab
+            }
+            state.copy(tabs = updatedTabs)
+        }
     }
 
     private fun updateActiveTab(transform: (BrowserTab) -> BrowserTab) {

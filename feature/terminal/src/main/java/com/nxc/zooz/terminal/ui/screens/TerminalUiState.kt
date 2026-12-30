@@ -6,7 +6,6 @@ import com.nxc.zooz.terminal.domain.model.TerminalSessionState
 sealed interface TerminalConfirmDialogState {
     data class CloseSession(val sessionId: String, val sessionTitle: String) : TerminalConfirmDialogState
     data object ResetTerminal : TerminalConfirmDialogState
-    data object ConfirmBack : TerminalConfirmDialogState
     data class Custom(val title: String, val message: String, val onConfirm: () -> Unit) : TerminalConfirmDialogState
 }
 

@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -85,6 +87,16 @@ fun TerminalScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val clipboardManager = LocalClipboardManager.current
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+
+    val safeBack = remember(keyboardController, focusManager, onBack) {
+        {
+            keyboardController?.hide()
+            focusManager.clearFocus()
+            onBack()
+        }
+    }
 
     var selectionStart by remember { mutableStateOf<TerminalPos?>(null) }
     var selectionEnd by remember { mutableStateOf<TerminalPos?>(null) }
@@ -125,7 +137,7 @@ fun TerminalScreen(
                     snackbarHostState.showSnackbar("Disalin ke clipboard.")
                 }
                 is TerminalUiEffect.NavigateToWizard -> onOpenWizard()
-                is TerminalUiEffect.NavigateBack -> onBack()
+                is TerminalUiEffect.NavigateBack -> safeBack()
                 is TerminalUiEffect.ExportLogs -> {
                     val sendIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
                         type = "text/plain"
@@ -151,7 +163,7 @@ fun TerminalScreen(
         } else if (uiState.isDiagnosticsSheetOpen) {
             viewModel.setDiagnosticsSheetOpen(false)
         } else {
-            viewModel.requestConfirmBack()
+            safeBack()
         }
     }
 
@@ -203,7 +215,7 @@ fun TerminalScreen(
                     activeSession = uiState.activeSession,
                     sessionCount = uiState.sessions.size,
                     isDataTransferring = uiState.isDataTransferring,
-                    onBack = { viewModel.requestConfirmBack() },
+                    onBack = { safeBack() },
                     onOpenSessionManager = { viewModel.setSessionManagerSheetOpen(true) },
                     onNewSession = { viewModel.createNewSession() },
                     onToggleSearch = { viewModel.toggleSearch() },

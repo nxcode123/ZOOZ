@@ -67,6 +67,32 @@ class GuiServerManager(
         resolution: String = "1280x720"
     ) {
         appScope.launch(dispatchers.io) {
+            val currentState = _state.value
+            if (currentState is GuiServerState.Running && currentState.containerId == containerId) {
+                val isPortActive = waitForPortReady(currentState.vncPort, timeoutMs = 300L)
+                if (isPortActive) {
+                    addLog("Server GUI untuk container $containerId sudah berjalan di port ${currentState.vncPort}. Reconnect cepat tanpa restart.")
+                    return@launch
+                }
+            }
+
+            if (waitForPortReady(5901, timeoutMs = 300L)) {
+                val container = rootfsRepository.getContainer(containerId)
+                val containerName = container?.name ?: containerId
+                addLog("Port 5901 sudah aktif untuk container $containerId. Menghubungkan ulang state Running...")
+                updateState(GuiServerState.Running(
+                    containerId = containerId,
+                    containerName = containerName,
+                    mode = mode,
+                    desktopEnv = de,
+                    vncPort = 5901,
+                    webPort = 6080,
+                    statusMsg = "Desktop ${de.label} Aktif (Port 5901)",
+                    logs = getLogs()
+                ))
+                return@launch
+            }
+
             stopServerInternal()
 
             val container = rootfsRepository.getContainer(containerId) ?: return@launch
@@ -99,7 +125,8 @@ class GuiServerManager(
                 containerName = container.name,
                 mode = mode,
                 desktopEnv = de,
-                statusMsg = "Memulai Xvnc & ${de.label}...",
+                statusMsg = "Memulai...",
+                progress = 0.20f,
                 logs = getLogs()
             ))
 
@@ -230,9 +257,31 @@ class GuiServerManager(
                 val process = pb.start()
                 prootProcess = process
 
+                val curStarting = _state.value
+                if (curStarting is GuiServerState.Starting && curStarting.containerId == containerId) {
+                    updateState(curStarting.copy(progress = 0.45f))
+                }
+
                 appScope.launch(dispatchers.io) {
                     val targetPort = 5901
-                    val isReady = waitForPortReady(targetPort, timeoutMs = 15000L)
+                    val startTime = System.currentTimeMillis()
+                    var isReady = false
+                    while (System.currentTimeMillis() - startTime < 15000L) {
+                        try {
+                            Socket("127.0.0.1", targetPort).use {
+                                isReady = true
+                                break
+                            }
+                        } catch (e: Exception) {
+                            val elapsed = System.currentTimeMillis() - startTime
+                            val currentProg = 0.45f + (elapsed.toFloat() / 15000f) * 0.45f
+                            val cur = _state.value
+                            if (cur is GuiServerState.Starting && cur.containerId == containerId) {
+                                updateState(cur.copy(progress = currentProg.coerceAtMost(0.90f)))
+                            }
+                            TimeUnit.MILLISECONDS.sleep(300)
+                        }
+                    }
                     if (isReady && _state.value is GuiServerState.Starting && _state.value.containerId == containerId) {
                         addLog("Server GUI telah aktif dan merespons pada port $targetPort")
                         updateState(GuiServerState.Running(

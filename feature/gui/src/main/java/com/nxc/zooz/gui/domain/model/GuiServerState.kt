@@ -40,6 +40,7 @@ sealed class GuiServerState {
         override val vncPort: Int = 5901,
         override val webPort: Int = 6080,
         val statusMsg: String,
+        val progress: Float = 0.15f,
         override val logs: List<String>
     ) : GuiServerState()
 

@@ -5,5 +5,5 @@
     <string name="action_next">Lanjut</string>
     <string name="action_install_now">Pasang Sekarang</string>
     <string name="action_retry_install">Ulangi Instalasi</string>
-    <string name="action_open_terminal">Buka Terminal</string>
+    <string name="action_install_completed">Instalasi Selesai</string>
 </resources>

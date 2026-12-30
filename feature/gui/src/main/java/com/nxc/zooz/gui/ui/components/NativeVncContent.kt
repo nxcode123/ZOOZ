@@ -1,29 +1,34 @@
 package com.nxc.zooz.gui.ui.components
 
-import android.content.res.Configuration
+import android.content.Context
 import android.graphics.Bitmap
-import androidx.compose.foundation.Canvas
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint
+import android.view.InputDevice
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.PointerIcon
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.inputmethod.InputMethodManager
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerIcon as ComposePointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.nxc.zooz.core.components.ZoozErrorBanner
 import com.nxc.zooz.core.logging.ZoozLogger
 import com.nxc.zooz.data.nativebridge.NativeVncBridge
+import com.nxc.zooz.gui.data.input.X11KeySymMapper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -33,6 +38,7 @@ import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun NativeVncContent(
     modifier: Modifier = Modifier,
@@ -42,6 +48,7 @@ fun NativeVncContent(
     isTrackpadMode: Boolean = true,
     autoShowKeyboardOnTap: Boolean = false,
     trackpadSensitivity: Float = 1.2f,
+    naturalScroll: Boolean = true,
     onRequestKeyboard: () -> Unit = {},
     onNativeBridgeReady: ((NativeVncBridge, Long) -> Unit)? = null
 ) {
@@ -56,19 +63,18 @@ fun NativeVncContent(
     var renderedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var frameVersion by remember { mutableLongStateOf(0L) }
 
-    // Virtual cursor for trackpad mode
-    var cursorX by remember { mutableFloatStateOf(640f) }
-    var cursorY by remember { mutableFloatStateOf(360f) }
-
     // Zoom & Pan state
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var panOffsetX by remember { mutableFloatStateOf(0f) }
     var panOffsetY by remember { mutableFloatStateOf(0f) }
 
-    // Connection & retry effect (depending ONLY on host, port, password)
+    val context = LocalContext.current
+
+    // Connection & retry effect
     LaunchedEffect(host, port, password) {
         isLoading = true
         errorMessage = null
+        renderedBitmap = null
         var id = -1L
         if (!nativeBridge.isNativeReady) {
             isLoading = false
@@ -132,7 +138,7 @@ fun NativeVncContent(
         }
     }
 
-    // Framebuffer rendering loop with runtime health & error check
+    // Framebuffer rendering loop
     LaunchedEffect(clientId) {
         if (clientId <= 0L) return@LaunchedEffect
         if (!nativeBridge.isNativeReady) return@LaunchedEffect
@@ -144,7 +150,6 @@ fun NativeVncContent(
         try {
             while (isActive && clientId > 0L) {
                 try {
-                    // Check runtime error from native backend
                     val backendErr = withContext(Dispatchers.IO) {
                         nativeBridge.getLastError(clientId)
                     }
@@ -178,8 +183,6 @@ fun NativeVncContent(
                                     fbWidth = w
                                     fbHeight = h
                                     renderedBitmap = newBitmap
-                                    if (cursorX > w) cursorX = w / 2f
-                                    if (cursorY > h) cursorY = h / 2f
                                     ZoozLogger.i("NativeVncContent", "VNC resolution received: ${w}x${h}, clientId=$clientId")
                                 }
                             }
@@ -199,7 +202,6 @@ fun NativeVncContent(
                                     withContext(Dispatchers.Main) {
                                         bmp.copyPixelsFromBuffer(buf)
                                         frameVersion++
-                                        ZoozLogger.d("NativeVncContent", "Frame updated: version=$frameVersion, resolution=${currentW}x${currentH}")
                                     }
                                 }
                             }
@@ -216,21 +218,17 @@ fun NativeVncContent(
         }
     }
 
+    val nullPointerIcon = remember(context) {
+        PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black),
         contentAlignment = Alignment.Center
     ) {
-        if (isLoading) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                Text(text = "Menghubungkan ke VNC Engine...", color = Color.White)
-            }
-        } else if (errorMessage != null) {
+        if (errorMessage != null) {
             Column(
                 modifier = Modifier.padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -268,179 +266,658 @@ fun NativeVncContent(
         } else {
             val bmp = renderedBitmap
             if (bmp != null) {
-                val invalidateTrigger = frameVersion
-                invalidateTrigger.let { _ -> }
-                val configuration = LocalConfiguration.current
+                val fadeInAlpha by animateFloatAsState(
+                    targetValue = 1f,
+                    animationSpec = tween(220),
+                    label = "VncFadeIn"
+                )
 
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .pointerInput(clientId, isTrackpadMode, fbWidth, fbHeight, zoomScale, autoShowKeyboardOnTap, trackpadSensitivity, configuration) {
-                            if (clientId <= 0L) return@pointerInput
-
-                            var isDragging = false
-                            var lastTapTime = 0L
-                            var touchDownTime: Long
-                            var totalMoved = 0f
-                            var lastX = 0f
-                            var lastY = 0f
-                            var initialPinchDist = 0f
-                            var baseZoom = zoomScale
-                            var lastPanX = panOffsetX
-                            var lastPanY = panOffsetY
-
-                            awaitEachGesture {
-                                val down = awaitFirstDown(requireUnconsumed = false)
-                                down.consume()
-                                touchDownTime = System.currentTimeMillis()
-                                totalMoved = 0f
-                                lastX = down.position.x
-                                lastY = down.position.y
-                                lastPanX = panOffsetX
-                                lastPanY = panOffsetY
-
-                                val now = touchDownTime
-                                val isSecondTap = (now - lastTapTime) < 400L
-
-                                if (isTrackpadMode) {
-                                    if (isSecondTap) {
-                                        isDragging = true
-                                        nativeBridge.sendPointerEvent(clientId, cursorX.toInt(), cursorY.toInt(), 1)
-                                    }
-                                }
-
-                                var longPressTriggered = false
-
-                                do {
-                                    val event = awaitPointerEvent()
-                                    val pressedPointers = event.changes.filter { it.pressed }
-                                    if (pressedPointers.isEmpty()) break
-
-                                    val currentCount = pressedPointers.size
-
-                                    if (currentCount == 1) {
-                                        val p = pressedPointers[0]
-                                        val dx = p.position.x - lastX
-                                        val dy = p.position.y - lastY
-                                        lastX = p.position.x
-                                        lastY = p.position.y
-                                        totalMoved += Math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
-
-                                        if (zoomScale > 1.0f) {
-                                            // Panning when zoomed in
-                                            panOffsetX = lastPanX + (p.position.x - down.position.x)
-                                            panOffsetY = lastPanY + (p.position.y - down.position.y)
-                                        } else if (isTrackpadMode) {
-                                            val sensitivity = trackpadSensitivity
-                                            cursorX = (cursorX + dx * sensitivity).coerceIn(0f, fbWidth.toFloat())
-                                            cursorY = (cursorY + dy * sensitivity).coerceIn(0f, fbHeight.toFloat())
-
-                                            if (!longPressTriggered && totalMoved < 15f && (System.currentTimeMillis() - touchDownTime > 420L) && !isSecondTap) {
-                                                longPressTriggered = true
-                                                nativeBridge.sendPointerEvent(clientId, cursorX.toInt(), cursorY.toInt(), 4) // Right click
-                                                nativeBridge.sendPointerEvent(clientId, cursorX.toInt(), cursorY.toInt(), 0)
-                                            } else {
-                                                val mask = if (isDragging || (totalMoved > 8f && isSecondTap)) 1 else 0
-                                                nativeBridge.sendPointerEvent(clientId, cursorX.toInt(), cursorY.toInt(), mask)
-                                            }
-                                        } else {
-                                            // Direct Touch mode
-                                            val canvasW = size.width
-                                            val canvasH = size.height
-                                            val scaleX = canvasW / fbWidth.toFloat()
-                                            val scaleY = canvasH / fbHeight.toFloat()
-                                            val baseScale = minOf(scaleX, scaleY)
-                                            val finalScale = baseScale * zoomScale
-                                            val imgWidth = fbWidth * finalScale
-                                            val imgHeight = fbHeight * finalScale
-                                            val offsetX = (canvasW - imgWidth) / 2f + panOffsetX
-                                            val offsetY = (canvasH - imgHeight) / 2f + panOffsetY
-
-                                            val fbX = ((p.position.x - offsetX) / finalScale).coerceIn(0f, fbWidth.toFloat())
-                                            val fbY = ((p.position.y - offsetY) / finalScale).coerceIn(0f, fbHeight.toFloat())
-                                            cursorX = fbX
-                                            cursorY = fbY
-                                            nativeBridge.sendPointerEvent(clientId, fbX.toInt(), fbY.toInt(), 1)
-                                        }
-                                        p.consume()
-                                    } else {
-                                        val p1 = pressedPointers[0]
-                                        val p2 = pressedPointers[1]
-                                        val currentDist = Math.hypot((p2.position.x - p1.position.x).toDouble(), (p2.position.y - p1.position.y).toDouble()).toFloat()
-                                        if (initialPinchDist == 0f) {
-                                            initialPinchDist = currentDist
-                                            baseZoom = zoomScale
-                                            lastPanX = panOffsetX
-                                            lastPanY = panOffsetY
-                                        } else if (initialPinchDist > 10f) {
-                                            zoomScale = (baseZoom * (currentDist / initialPinchDist)).coerceIn(1.0f, 4.0f)
-                                        }
-                                        p1.consume()
-                                        p2.consume()
-                                    }
-                                } while (event.changes.any { it.pressed })
-
-                                val releaseTime = System.currentTimeMillis()
-                                val duration = releaseTime - touchDownTime
-
-                                if (zoomScale <= 1.0f) {
-                                    panOffsetX = 0f
-                                    panOffsetY = 0f
-                                }
-
-                                if (isTrackpadMode) {
-                                    if (isDragging) {
-                                        nativeBridge.sendPointerEvent(clientId, cursorX.toInt(), cursorY.toInt(), 0)
-                                        isDragging = false
-                                    } else if (!longPressTriggered) {
-                                        if (totalMoved < 12f && duration < 300L) {
-                                            nativeBridge.sendPointerEvent(clientId, cursorX.toInt(), cursorY.toInt(), 1)
-                                            nativeBridge.sendPointerEvent(clientId, cursorX.toInt(), cursorY.toInt(), 0)
-                                            lastTapTime = releaseTime
-
-                                            if (autoShowKeyboardOnTap && configuration.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_NO) {
-                                                onRequestKeyboard()
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    nativeBridge.sendPointerEvent(clientId, cursorX.toInt(), cursorY.toInt(), 0)
-                                    if (totalMoved < 12f && duration < 300L) {
-                                        if (autoShowKeyboardOnTap && configuration.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_NO) {
-                                            onRequestKeyboard()
-                                        }
-                                    }
-                                }
-                                initialPinchDist = 0f
-                            }
-                        }
+                        .background(Color.Black)
+                        .graphicsLayer { alpha = fadeInAlpha }
+                        .pointerHoverIcon(ComposePointerIcon(nullPointerIcon))
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        frameVersion.let {}
-                        val canvasWidth = size.width
-                        val canvasHeight = size.height
-
-                        val scaleX = canvasWidth / fbWidth.toFloat()
-                        val scaleY = canvasHeight / fbHeight.toFloat()
-                        val baseScale = minOf(scaleX, scaleY)
-                        val finalScale = baseScale * zoomScale
-
-                        val imgWidth = fbWidth * finalScale
-                        val imgHeight = fbHeight * finalScale
-
-                        val offsetX = (canvasWidth - imgWidth) / 2f + panOffsetX
-                        val offsetY = (canvasHeight - imgHeight) / 2f + panOffsetY
-
-                        translate(offsetX, offsetY) {
-                            scale(finalScale, finalScale, pivot = Offset.Zero) {
-                                drawImage(bmp.asImageBitmap())
+                    AndroidView(
+                        factory = { ctx ->
+                            VncDesktopView(ctx).apply {
+                                pointerIcon = nullPointerIcon
+                                isFocusable = true
+                                isFocusableInTouchMode = true
+                                requestFocus()
                             }
-                        }
-
-
-                    }
+                        },
+                        update = { vncView ->
+                            vncView.pointerIcon = nullPointerIcon
+                            vncView.updateState(
+                                clientId = clientId,
+                                bridge = nativeBridge,
+                                renderedBitmap = bmp,
+                                frameVersion = frameVersion,
+                                fbWidth = fbWidth,
+                                fbHeight = fbHeight,
+                                zoomScale = zoomScale,
+                                panOffsetX = panOffsetX,
+                                panOffsetY = panOffsetY,
+                                trackpadSensitivity = trackpadSensitivity,
+                                naturalScroll = naturalScroll,
+                                onRequestKeyboard = onRequestKeyboard,
+                                onZoomChange = { newZoom -> zoomScale = newZoom },
+                                onPanChange = { newPanX, newPanY ->
+                                    panOffsetX = newPanX
+                                    panOffsetY = newPanY
+                                }
+                            )
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
         }
     }
+}
+
+class VncDesktopView(context: Context) : View(context) {
+
+    private var clientId: Long = -1L
+    private var bridge: NativeVncBridge? = null
+    private var renderedBitmap: Bitmap? = null
+    private var frameVersion: Long = 0L
+
+    private var fbWidth: Int = 1280
+    private var fbHeight: Int = 720
+    private var zoomScale: Float = 1f
+    private var panOffsetX: Float = 0f
+    private var panOffsetY: Float = 0f
+    private var trackpadSensitivity: Float = 1.2f
+    private var naturalScroll: Boolean = true
+    private var onRequestKeyboard: () -> Unit = {}
+    private var onZoomChange: (Float) -> Unit = {}
+    private var onPanChange: (Float, Float) -> Unit = { _, _ -> }
+
+    private val viewConfiguration = ViewConfiguration.get(context)
+    private val touchSlop = viewConfiguration.scaledTouchSlop.toFloat()
+
+    // Mouse & Cursor state
+    private var currentMouseButtonMask = 0
+    private var cursorX = 640f
+    private var cursorY = 360f
+
+    // Touchpad Gesture State Machine variables
+    private var lastTapTime = 0L
+    private var lastTapX = 0f
+    private var lastTapY = 0f
+    private var isDraggingAfterDoubleTap = false
+
+    private var touchDownTime = 0L
+    private var maxPointersInGesture = 1
+    private var totalMoved = 0f
+    private var lastTouchX = 0f
+    private var lastTouchY = 0f
+    private var startTouchX = 0f
+    private var startTouchY = 0f
+
+    private var threeFingerFired = false
+    private var initialSpan = 0f
+    private var initialZoomScaleForPinch = 1f
+    private var isPinchZooming = false
+    private var initialCentroidX = 0f
+    private var initialCentroidY = 0f
+
+    private var verticalScrollAccumulator = 0f
+    private var horizontalScrollAccumulator = 0f
+    private val scrollStep = 20f
+
+    private val paint = Paint().apply {
+        isFilterBitmap = true
+    }
+
+    private val nullPointerIcon = PointerIcon.getSystemIcon(context, PointerIcon.TYPE_NULL)
+
+    init {
+        pointerIcon = nullPointerIcon
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
+
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): PointerIcon {
+        return nullPointerIcon
+    }
+
+    fun updateState(
+        clientId: Long,
+        bridge: NativeVncBridge,
+        renderedBitmap: Bitmap?,
+        frameVersion: Long,
+        fbWidth: Int,
+        fbHeight: Int,
+        zoomScale: Float,
+        panOffsetX: Float,
+        panOffsetY: Float,
+        trackpadSensitivity: Float,
+        naturalScroll: Boolean,
+        onRequestKeyboard: () -> Unit,
+        onZoomChange: (Float) -> Unit,
+        onPanChange: (Float, Float) -> Unit
+    ) {
+        this.clientId = clientId
+        this.bridge = bridge
+        this.renderedBitmap = renderedBitmap
+        this.fbWidth = fbWidth
+        this.fbHeight = fbHeight
+        this.zoomScale = zoomScale
+        this.panOffsetX = panOffsetX
+        this.panOffsetY = panOffsetY
+        this.trackpadSensitivity = trackpadSensitivity
+        this.naturalScroll = naturalScroll
+        this.onRequestKeyboard = onRequestKeyboard
+        this.onZoomChange = onZoomChange
+        this.onPanChange = onPanChange
+
+        if (this.frameVersion != frameVersion) {
+            this.frameVersion = frameVersion
+            invalidate()
+        }
+    }
+
+    override fun onDraw(canvas: AndroidCanvas) {
+        super.onDraw(canvas)
+        val bmp = renderedBitmap ?: return
+        val canvasWidth = width.toFloat()
+        val canvasHeight = height.toFloat()
+        if (canvasWidth <= 0f || canvasHeight <= 0f || fbWidth <= 0 || fbHeight <= 0) return
+
+        val scaleX = canvasWidth / fbWidth.toFloat()
+        val scaleY = canvasHeight / fbHeight.toFloat()
+        val baseScale = minOf(scaleX, scaleY)
+        val finalScale = baseScale * zoomScale
+
+        val imgWidth = fbWidth * finalScale
+        val imgHeight = fbHeight * finalScale
+
+        val offsetX = (canvasWidth - imgWidth) / 2f + panOffsetX
+        val offsetY = (canvasHeight - imgHeight) / 2f + panOffsetY
+
+        canvas.save()
+        canvas.translate(offsetX, offsetY)
+        canvas.scale(finalScale, finalScale)
+        canvas.drawBitmap(bmp, 0f, 0f, paint)
+        canvas.restore()
+    }
+
+    private fun mapScreenToFb(x: Float, y: Float): Pair<Int, Int> {
+        val canvasWidth = width.toFloat()
+        val canvasHeight = height.toFloat()
+        if (canvasWidth <= 0f || canvasHeight <= 0f || fbWidth <= 0 || fbHeight <= 0) return Pair(0, 0)
+
+        val scaleX = canvasWidth / fbWidth.toFloat()
+        val scaleY = canvasHeight / fbHeight.toFloat()
+        val baseScale = minOf(scaleX, scaleY)
+        val finalScale = baseScale * zoomScale
+
+        val imgWidth = fbWidth * finalScale
+        val imgHeight = fbHeight * finalScale
+
+        val offsetX = (canvasWidth - imgWidth) / 2f + panOffsetX
+        val offsetY = (canvasHeight - imgHeight) / 2f + panOffsetY
+
+        val fbX = ((x - offsetX) / finalScale).coerceIn(0f, (fbWidth - 1).toFloat()).toInt()
+        val fbY = ((y - offsetY) / finalScale).coerceIn(0f, (fbHeight - 1).toFloat()).toInt()
+        return Pair(fbX, fbY)
+    }
+
+    private fun computeButtonMask(buttonState: Int): Int {
+        var mask = 0
+        if ((buttonState and MotionEvent.BUTTON_PRIMARY) != 0) mask = mask or 1
+        if ((buttonState and MotionEvent.BUTTON_TERTIARY) != 0) mask = mask or 2
+        if ((buttonState and MotionEvent.BUTTON_SECONDARY) != 0) mask = mask or 4
+        return mask
+    }
+
+    private fun isPhysicalMouse(event: MotionEvent): Boolean {
+        if (event.isFromSource(InputDevice.SOURCE_MOUSE)) return true
+        if (event.pointerCount > 0 && event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE) return true
+        return false
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (isPhysicalMouse(event)) {
+            val (fbX, fbY) = mapScreenToFb(event.x, event.y)
+            cursorX = fbX.toFloat()
+            cursorY = fbY.toFloat()
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_SCROLL -> {
+                    val vScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                    val hScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL)
+                    val b = bridge
+                    val cid = clientId
+                    if (b != null && cid > 0L) {
+                        if (vScroll > 0f) { // WheelUp=8
+                            b.sendPointerEvent(cid, fbX, fbY, currentMouseButtonMask or 8)
+                            b.sendPointerEvent(cid, fbX, fbY, currentMouseButtonMask)
+                        } else if (vScroll < 0f) { // WheelDown=16
+                            b.sendPointerEvent(cid, fbX, fbY, currentMouseButtonMask or 16)
+                            b.sendPointerEvent(cid, fbX, fbY, currentMouseButtonMask)
+                        }
+                        if (hScroll < 0f) { // WheelLeft=32
+                            b.sendPointerEvent(cid, fbX, fbY, currentMouseButtonMask or 32)
+                            b.sendPointerEvent(cid, fbX, fbY, currentMouseButtonMask)
+                        } else if (hScroll > 0f) { // WheelRight=64
+                            b.sendPointerEvent(cid, fbX, fbY, currentMouseButtonMask or 64)
+                            b.sendPointerEvent(cid, fbX, fbY, currentMouseButtonMask)
+                        }
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_HOVER_MOVE -> {
+                    currentMouseButtonMask = computeButtonMask(event.buttonState)
+                    val b = bridge
+                    val cid = clientId
+                    if (b != null && cid > 0L) {
+                        b.sendPointerEvent(cid, fbX, fbY, currentMouseButtonMask)
+                    }
+                    return true
+                }
+                MotionEvent.ACTION_HOVER_EXIT -> {
+                    currentMouseButtonMask = 0
+                    val b = bridge
+                    val cid = clientId
+                    if (b != null && cid > 0L) {
+                        b.sendPointerEvent(cid, fbX, fbY, 0)
+                    }
+                    return true
+                }
+            }
+        }
+        return super.onGenericMotionEvent(event)
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!isFocused) {
+            requestFocus()
+        }
+
+        if (isPhysicalMouse(event)) {
+            val (fbX, fbY) = mapScreenToFb(event.x, event.y)
+            cursorX = fbX.toFloat()
+            cursorY = fbY.toFloat()
+            val b = bridge
+            val cid = clientId
+
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_MOVE -> {
+                    var mask = computeButtonMask(event.buttonState)
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN && mask == 0) mask = 1
+                    currentMouseButtonMask = mask
+                    if (b != null && cid > 0L) {
+                        b.sendPointerEvent(cid, fbX, fbY, currentMouseButtonMask)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_BUTTON_RELEASE -> {
+                    currentMouseButtonMask = computeButtonMask(event.buttonState)
+                    if (b != null && cid > 0L) {
+                        b.sendPointerEvent(cid, fbX, fbY, currentMouseButtonMask)
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    currentMouseButtonMask = 0
+                    if (b != null && cid > 0L) {
+                        b.sendPointerEvent(cid, fbX, fbY, 0)
+                    }
+                }
+            }
+            return true
+        }
+
+        // Finger Touchpad Gesture State Machine
+        val b = bridge
+        val cid = clientId
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchDownTime = System.currentTimeMillis()
+                maxPointersInGesture = 1
+                totalMoved = 0f
+                lastTouchX = event.x
+                lastTouchY = event.y
+                startTouchX = lastTouchX
+                startTouchY = lastTouchY
+                threeFingerFired = false
+                initialSpan = 0f
+                initialZoomScaleForPinch = zoomScale
+                isPinchZooming = false
+                initialCentroidX = lastTouchX
+                initialCentroidY = lastTouchY
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount > maxPointersInGesture) {
+                    maxPointersInGesture = event.pointerCount
+                }
+                if (event.pointerCount == 2) {
+                    val p1X = event.getX(0)
+                    val p1Y = event.getY(0)
+                    val p2X = event.getX(1)
+                    val p2Y = event.getY(1)
+                    initialSpan = kotlin.math.hypot((p1X - p2X).toDouble(), (p1Y - p2Y).toDouble()).toFloat()
+                    initialZoomScaleForPinch = zoomScale
+                    lastTouchX = (p1X + p2X) / 2f
+                    lastTouchY = (p1Y + p2Y) / 2f
+                } else if (event.pointerCount >= 3) {
+                    var sumX = 0f
+                    var sumY = 0f
+                    for (i in 0 until event.pointerCount) {
+                        sumX += event.getX(i)
+                        sumY += event.getY(i)
+                    }
+                    initialCentroidX = sumX / event.pointerCount
+                    initialCentroidY = sumY / event.pointerCount
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (event.pointerCount > maxPointersInGesture) {
+                    maxPointersInGesture = event.pointerCount
+                }
+
+                val timeSinceLastTap = touchDownTime - lastTapTime
+                val isPotentialDoubleTap = timeSinceLastTap < 280L && kotlin.math.hypot(startTouchX - lastTapX, startTouchY - lastTapY) < touchSlop * 2.5f
+
+                if (event.pointerCount == 1) {
+                    val dx = event.x - lastTouchX
+                    val dy = event.y - lastTouchY
+                    lastTouchX = event.x
+                    lastTouchY = event.y
+                    val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                    totalMoved += dist
+
+                    if (isPotentialDoubleTap && !isDraggingAfterDoubleTap && totalMoved > touchSlop) {
+                        isDraggingAfterDoubleTap = true
+                        if (b != null && cid > 0L) {
+                            b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 1)
+                        }
+                    }
+
+                    if (isDraggingAfterDoubleTap) {
+                        val accel = if (dist > 10f) 1.8f else 1.0f
+                        val sensitivity = trackpadSensitivity * accel
+                        cursorX = (cursorX + dx * sensitivity).coerceIn(0f, fbWidth.toFloat())
+                        cursorY = (cursorY + dy * sensitivity).coerceIn(0f, fbHeight.toFloat())
+                        if (b != null && cid > 0L) {
+                            b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 1)
+                        }
+                    } else {
+                        val accel = when {
+                            dist < 2f -> 0.75f
+                            dist < 6f -> 1.0f
+                            dist < 15f -> 1.5f
+                            else -> 1.5f + (dist - 15f) * 0.2f
+                        }.coerceAtMost(5.0f)
+
+                        val sensitivity = trackpadSensitivity * accel
+                        cursorX = (cursorX + dx * sensitivity).coerceIn(0f, fbWidth.toFloat())
+                        cursorY = (cursorY + dy * sensitivity).coerceIn(0f, fbHeight.toFloat())
+
+                        if (b != null && cid > 0L) {
+                            b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 0)
+                        }
+                    }
+                } else if (event.pointerCount == 2) {
+                    val p1X = event.getX(0)
+                    val p1Y = event.getY(0)
+                    val p2X = event.getX(1)
+                    val p2Y = event.getY(1)
+                    val currentSpan = kotlin.math.hypot((p1X - p2X).toDouble(), (p1Y - p2Y).toDouble()).toFloat()
+                    val currentMidpointX = (p1X + p2X) / 2f
+                    val currentMidpointY = (p1Y + p2Y) / 2f
+
+                    if (initialSpan == 0f) {
+                        initialSpan = currentSpan
+                        initialZoomScaleForPinch = zoomScale
+                    }
+
+                    val pinchThreshold = 35f
+                    val spanDiff = kotlin.math.abs(currentSpan - initialSpan)
+                    if (spanDiff > pinchThreshold || isPinchZooming) {
+                        isPinchZooming = true
+                        if (initialSpan > 0f) {
+                            val newZoom = (initialZoomScaleForPinch * (currentSpan / initialSpan)).coerceIn(1.0f, 4.0f)
+                            onZoomChange(newZoom)
+                            if (newZoom <= 1.0f) {
+                                onPanChange(0f, 0f)
+                            }
+                        }
+                    } else {
+                        val avgDx = ((p1X - lastTouchX) + (p2X - lastTouchX)) / 2f
+                        val avgDy = ((p1Y - lastTouchY) + (p2Y - lastTouchY)) / 2f
+                        val moveDist = kotlin.math.hypot(avgDx.toDouble(), avgDy.toDouble()).toFloat()
+                        totalMoved += moveDist
+
+                        if (zoomScale > 1.0f) {
+                            val newPanX = (panOffsetX + avgDx).coerceIn(-fbWidth * (zoomScale - 1f), fbWidth * (zoomScale - 1f))
+                            val newPanY = (panOffsetY + avgDy).coerceIn(-fbHeight * (zoomScale - 1f), fbHeight * (zoomScale - 1f))
+                            onPanChange(newPanX, newPanY)
+                        } else {
+                            verticalScrollAccumulator += avgDy
+                            horizontalScrollAccumulator += avgDx
+
+                            if (kotlin.math.abs(verticalScrollAccumulator) >= scrollStep) {
+                                val ticks = (kotlin.math.abs(verticalScrollAccumulator) / scrollStep).toInt()
+                                val wheelButton = if (naturalScroll) {
+                                    if (verticalScrollAccumulator < 0f) 16 else 8
+                                } else {
+                                    if (verticalScrollAccumulator < 0f) 8 else 16
+                                }
+                                if (b != null && cid > 0L) {
+                                    repeat(ticks) {
+                                        b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), wheelButton)
+                                        b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 0)
+                                    }
+                                }
+                                verticalScrollAccumulator %= scrollStep
+                            }
+
+                            if (kotlin.math.abs(horizontalScrollAccumulator) >= scrollStep) {
+                                val ticks = (kotlin.math.abs(horizontalScrollAccumulator) / scrollStep).toInt()
+                                val wheelButton = if (horizontalScrollAccumulator < 0f) 64 else 32
+                                if (b != null && cid > 0L) {
+                                    repeat(ticks) {
+                                        b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), wheelButton)
+                                        b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 0)
+                                    }
+                                }
+                                horizontalScrollAccumulator %= scrollStep
+                            }
+                        }
+                    }
+
+                    lastTouchX = currentMidpointX
+                    lastTouchY = currentMidpointY
+                } else if (event.pointerCount >= 3) {
+                    var sumX = 0f
+                    var sumY = 0f
+                    for (i in 0 until event.pointerCount) {
+                        sumX += event.getX(i)
+                        sumY += event.getY(i)
+                    }
+                    val centroidX = sumX / event.pointerCount
+                    val centroidY = sumY / event.pointerCount
+                    val totalDeltaX = centroidX - initialCentroidX
+                    val totalDeltaY = centroidY - initialCentroidY
+                    val centroidDist = kotlin.math.hypot(totalDeltaX.toDouble(), totalDeltaY.toDouble()).toFloat()
+                    totalMoved += centroidDist
+
+                    val threeFingerThreshold = 40f
+                    if (!threeFingerFired && centroidDist > threeFingerThreshold) {
+                        threeFingerFired = true
+                        if (b != null && cid > 0L) {
+                            if (kotlin.math.abs(totalDeltaY) > kotlin.math.abs(totalDeltaX)) {
+                                if (totalDeltaY < 0f) {
+                                    // Swipe Up: Alt + Tab
+                                    sendKeyCombo(b, cid, 0xFFE9, 0xFF09)
+                                } else {
+                                    // Swipe Down: Ctrl + Alt + d
+                                    sendKeyCombo(b, cid, 0xFFE3, 0xFFE9, 0x0064)
+                                }
+                            } else {
+                                if (totalDeltaX > 0f) {
+                                    // Swipe Right: Alt + Tab
+                                    sendKeyCombo(b, cid, 0xFFE9, 0xFF09)
+                                } else {
+                                    // Swipe Left: Alt + Shift + Tab
+                                    sendKeyCombo(b, cid, 0xFFE9, 0xFFE1, 0xFF09)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                val releaseTime = System.currentTimeMillis()
+                val duration = releaseTime - touchDownTime
+
+                if (isDraggingAfterDoubleTap) {
+                    if (b != null && cid > 0L) {
+                        b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 0)
+                    }
+                    isDraggingAfterDoubleTap = false
+                    lastTapTime = 0L
+                } else {
+                    if (maxPointersInGesture == 1) {
+                        if (totalMoved < touchSlop && duration < 220L) {
+                            val isDoubleTap = (releaseTime - lastTapTime) < 280L && kotlin.math.hypot(startTouchX - lastTapX, startTouchY - lastTapY) < touchSlop * 2.5f
+                            if (isDoubleTap) {
+                                if (b != null && cid > 0L) {
+                                    b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 1)
+                                    b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 0)
+                                    b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 1)
+                                    b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 0)
+                                }
+                                lastTapTime = 0L
+                            } else {
+                                val isBottomRightCorner = startTouchX >= width * 0.8f && startTouchY >= height * 0.85f
+                                val isBottomLeftCorner = startTouchX <= width * 0.2f && startTouchY >= height * 0.85f
+                                if (isBottomRightCorner) {
+                                    if (b != null && cid > 0L) {
+                                        b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 4)
+                                        b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 0)
+                                    }
+                                } else if (isBottomLeftCorner) {
+                                    val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                                    val windowInsets = androidx.core.view.ViewCompat.getRootWindowInsets(this)
+                                    val isKeyboardVisible = windowInsets?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+                                    if (isKeyboardVisible) {
+                                        imm?.hideSoftInputFromWindow(windowToken, 0)
+                                    } else {
+                                        imm?.showSoftInput(this, InputMethodManager.SHOW_IMPLICIT)
+                                    }
+                                    onRequestKeyboard()
+                                } else {
+                                    if (b != null && cid > 0L) {
+                                        b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 1)
+                                        b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 0)
+                                    }
+                                }
+                                lastTapTime = releaseTime
+                                lastTapX = startTouchX
+                                lastTapY = startTouchY
+                            }
+                        }
+                    } else if (maxPointersInGesture == 2) {
+                        if (!isPinchZooming && totalMoved < touchSlop && duration < 250L) {
+                            if (b != null && cid > 0L) {
+                                b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 4)
+                                b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 0)
+                            }
+                        }
+                    } else {
+                        if (!threeFingerFired && totalMoved < touchSlop && duration < 300L) {
+                            if (b != null && cid > 0L) {
+                                sendKeyCombo(b, cid, 0xFFE9, 0xFFC0)
+                            }
+                        }
+                    }
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (isDraggingAfterDoubleTap) {
+                    if (b != null && cid > 0L) {
+                        b.sendPointerEvent(cid, cursorX.toInt(), cursorY.toInt(), 0)
+                    }
+                    isDraggingAfterDoubleTap = false
+                }
+            }
+        }
+        return true
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (isSystemKey(keyCode)) {
+            return super.onKeyDown(keyCode, event)
+        }
+        if (handleKeyEvent(keyCode, event, isDown = true)) {
+            return true
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (isSystemKey(keyCode)) {
+            return super.onKeyUp(keyCode, event)
+        }
+        if (handleKeyEvent(keyCode, event, isDown = false)) {
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun isSystemKey(keyCode: Int): Boolean {
+        return keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+               keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+               keyCode == KeyEvent.KEYCODE_VOLUME_MUTE ||
+               keyCode == KeyEvent.KEYCODE_POWER ||
+               keyCode == KeyEvent.KEYCODE_BACK
+    }
+
+    private fun handleKeyEvent(keyCode: Int, event: KeyEvent, isDown: Boolean): Boolean {
+        val b = bridge
+        val cid = clientId
+        if (b == null || cid <= 0L) return false
+
+        val mappedKeysym = X11KeySymMapper.mapKeyCode(keyCode)
+        if (mappedKeysym != 0) {
+            b.sendKeyEvent(cid, mappedKeysym, isDown)
+            return true
+        }
+
+        val metaState = event.metaState
+        val isCtrlOrMetaActive = (metaState and (KeyEvent.META_CTRL_ON or KeyEvent.META_META_ON)) != 0
+
+        val unicodeChar = if (isCtrlOrMetaActive) {
+            event.getUnicodeChar(metaState and KeyEvent.META_CTRL_MASK.inv() and KeyEvent.META_META_MASK.inv())
+        } else {
+            event.getUnicodeChar(metaState)
+        }
+
+        if (unicodeChar > 0) {
+            val keysym = X11KeySymMapper.mapChar(unicodeChar.toChar())
+            if (keysym != 0) {
+                b.sendKeyEvent(cid, keysym, isDown)
+                return true
+            }
+        }
+
+        return false
+    }
+}
+
+private fun sendKeyCombo(bridge: NativeVncBridge, clientId: Long, vararg keysyms: Int) {
+    keysyms.forEach { bridge.sendKeyEvent(clientId, it, true) }
+    keysyms.reversed().forEach { bridge.sendKeyEvent(clientId, it, false) }
 }

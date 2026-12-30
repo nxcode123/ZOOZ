@@ -135,7 +135,7 @@ fun Step5InstallProgress(
                 onClick = onFinishToTerminal,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text(stringResource(R.string.action_open_terminal))
+                Text(stringResource(R.string.action_install_completed))
             }
         }
     }

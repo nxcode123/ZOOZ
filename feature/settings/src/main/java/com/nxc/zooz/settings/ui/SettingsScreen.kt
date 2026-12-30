@@ -242,8 +242,8 @@ fun SettingsScreen(
                         )
 
                         SettingsCategoryCard(
-                            title = "Desktop & VNC",
-                            summary = "Konfigurasi Resolusi, Display, Audio & Clipboard",
+                            title = "Pengaturan Desktop",
+                            summary = "Resolusi, Touchpad, Orientasi & Audio",
                             icon = Icons.Outlined.DesktopWindows,
                             accentColor = Color(0xFF2DD4BF),
                             miniIcon = null,
@@ -306,7 +306,7 @@ fun SettingsScreen(
                                 )
                             }
                             SettingsCategory.DESKTOP_VNC -> {
-                                SettingsSectionHeader(title = "Konfigurasi VNC & GUI")
+                                SettingsSectionHeader(title = "Konfigurasi Desktop")
                                 guiSettingsContent()
                             }
                             SettingsCategory.STORAGE_BACKUP -> {

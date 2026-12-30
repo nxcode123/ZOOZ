@@ -2,6 +2,8 @@ package com.nxc.zooz.gui.data.settings
 
 import android.content.Context
 import androidx.core.content.edit
+import com.nxc.zooz.gui.domain.model.CursorDpiPreset
+import com.nxc.zooz.gui.domain.model.DesktopOrientation
 import com.nxc.zooz.gui.domain.model.GuiContainerConfig
 import com.nxc.zooz.gui.domain.model.GuiDisplayMode
 import com.nxc.zooz.gui.domain.model.GuiResolution
@@ -16,15 +18,21 @@ class GuiConfigStore(context: Context) {
         val pcmPort = prefs.getInt("pcm_port_$containerId", 4713)
         val pulsePort = prefs.getInt("pulse_port_$containerId", 4714)
         val clipboard = prefs.getBoolean("clip_$containerId", true)
-        val modeName = prefs.getString("display_mode_$containerId", GuiDisplayMode.NATIVE_VNC.name) ?: GuiDisplayMode.NATIVE_VNC.name
-        val displayMode = when (modeName) {
-            "NOVNC", "NOVNC_WEBVIEW", "NATIVE_VNC" -> GuiDisplayMode.NATIVE_VNC
-            "VNC_EXTERNAL", "EXTERNAL_VNC" -> GuiDisplayMode.EXTERNAL_VNC
-            "X11", "TERMUX_X11" -> GuiDisplayMode.NATIVE_VNC
-            else -> runCatching { GuiDisplayMode.valueOf(modeName) }.getOrDefault(GuiDisplayMode.NATIVE_VNC)
-        }
+        val displayMode = GuiDisplayMode.NATIVE_VNC
         val autoShowKeyboard = prefs.getBoolean("auto_show_keyboard_$containerId", false)
-        val trackpadSens = prefs.getFloat("trackpad_sens_$containerId", 1.2f)
+
+        val dpiName = prefs.getString("dpi_preset_$containerId", null)
+        val cursorDpi = if (dpiName != null) {
+            runCatching { CursorDpiPreset.valueOf(dpiName) }.getOrDefault(CursorDpiPreset.DPI_800)
+        } else {
+            val legacySens = prefs.getFloat("trackpad_sens_$containerId", 1.0f)
+            CursorDpiPreset.fromSensitivity(legacySens)
+        }
+
+        val orientationName = prefs.getString("desktop_orientation_$containerId", DesktopOrientation.AUTO.name) ?: DesktopOrientation.AUTO.name
+        val desktopOrientation = runCatching { DesktopOrientation.valueOf(orientationName) }.getOrDefault(DesktopOrientation.AUTO)
+
+        val naturalScroll = prefs.getBoolean("natural_scroll_$containerId", true)
 
         return GuiContainerConfig(
             containerId = containerId,
@@ -35,7 +43,10 @@ class GuiConfigStore(context: Context) {
             clipboardSync = clipboard,
             displayMode = displayMode,
             autoShowKeyboardOnTap = autoShowKeyboard,
-            trackpadSensitivity = trackpadSens
+            cursorDpi = cursorDpi,
+            desktopOrientation = desktopOrientation,
+            naturalScroll = naturalScroll,
+            trackpadSensitivity = cursorDpi.multiplier
         )
     }
 
@@ -46,9 +57,12 @@ class GuiConfigStore(context: Context) {
             putInt("pcm_port_${config.containerId}", config.audioPcmPort)
             putInt("pulse_port_${config.containerId}", config.audioPulsePort)
             putBoolean("clip_${config.containerId}", config.clipboardSync)
-            putString("display_mode_${config.containerId}", config.displayMode.name)
+            putString("display_mode_${config.containerId}", GuiDisplayMode.NATIVE_VNC.name)
             putBoolean("auto_show_keyboard_${config.containerId}", config.autoShowKeyboardOnTap)
-            putFloat("trackpad_sens_${config.containerId}", config.trackpadSensitivity)
+            putString("dpi_preset_${config.containerId}", config.cursorDpi.name)
+            putFloat("trackpad_sens_${config.containerId}", config.cursorDpi.multiplier)
+            putString("desktop_orientation_${config.containerId}", config.desktopOrientation.name)
+            putBoolean("natural_scroll_${config.containerId}", config.naturalScroll)
         }
     }
 }

@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -65,10 +67,8 @@ fun ZoozNavGraph(
     startDestination: String,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
     var activeLauncherInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var showInstallDialogForContainerId by remember { mutableStateOf<String?>(null) }
-    var selectedDeToInstall by remember { mutableStateOf(DesktopEnvironment.XFCE4) }
+    var showInstallDialogInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     if (activeLauncherInfo != null) {
         val (containerId, containerName) = activeLauncherInfo!!
@@ -82,22 +82,13 @@ fun ZoozNavGraph(
             containerId = containerId,
             onInstallNew = {
                 activeLauncherInfo = null
-                showInstallDialogForContainerId = containerId
-                selectedDeToInstall = DesktopEnvironment.XFCE4
+                showInstallDialogInfo = Pair(containerId, containerName)
             },
-            onLaunch = { de, mode ->
+            onLaunch = { de ->
                 activeLauncherInfo = null
-                app.guiServerManager.startServer(containerId, de, mode)
-                when (mode) {
-                    GuiDisplayMode.NATIVE_VNC -> {
-                        navController.navigate(ZoozRoute.GuiViewer.route(containerId)) {
-                            launchSingleTop = true
-                        }
-                    }
-                    GuiDisplayMode.EXTERNAL_VNC -> {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("vnc://127.0.0.1:5901"))
-                        runCatching { context.startActivity(intent) }
-                    }
+                app.guiServerManager.startServer(containerId, de, GuiDisplayMode.NATIVE_VNC)
+                navController.navigate(ZoozRoute.GuiViewer.route(containerId)) {
+                    launchSingleTop = true
                 }
             },
             onDismiss = { activeLauncherInfo = null }
@@ -145,63 +136,26 @@ fun ZoozNavGraph(
         )
     }
 
-    if (showInstallDialogForContainerId != null) {
-        val targetId = showInstallDialogForContainerId!!
-        AlertDialog(
-            onDismissRequest = { showInstallDialogForContainerId = null },
-            title = { Text("Pasang Desktop Environment") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Pilih Desktop Environment untuk dipasang:")
-                    DesktopEnvironment.entries.forEach { de ->
-                        Surface(
-                            onClick = { selectedDeToInstall = de },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (de == selectedDeToInstall) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(de.label, modifier = Modifier.padding(12.dp))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val de = selectedDeToInstall
-                        showInstallDialogForContainerId = null
-                        installTarget = Pair(targetId, de)
-                    }
-                ) {
-                    Text("Pasang")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showInstallDialogForContainerId = null }) {
-                    Text("Batal")
-                }
+    if (showInstallDialogInfo != null) {
+        val (targetId, containerName) = showInstallDialogInfo!!
+        GuiInstallDialog(
+            containerName = containerName,
+            onDismiss = { showInstallDialogInfo = null },
+            onConfirmInstall = { de ->
+                showInstallDialogInfo = null
+                installTarget = Pair(targetId, de)
             }
         )
-    }
-
-    val navigateQuickly: (String) -> Unit = { route ->
-        navController.navigate(route) {
-            popUpTo(navController.graph.startDestinationId) {
-                saveState = true
-            }
-            launchSingleTop = true
-            restoreState = true
-        }
     }
 
     NavHost(
         navController = navController,
         startDestination = startDestination,
-        enterTransition = { fadeIn(animationSpec = tween(180)) },
+        enterTransition = { fadeIn(animationSpec = tween(220)) },
         exitTransition = { fadeOut(animationSpec = tween(180)) },
-        popEnterTransition = { fadeIn(animationSpec = tween(180)) },
+        popEnterTransition = { fadeIn(animationSpec = tween(220)) },
         popExitTransition = { fadeOut(animationSpec = tween(180)) },
-        modifier = modifier
+        modifier = modifier.background(Color(0xFF0B0F17))
     ) {
         composable(
             route = "wizard?isNewContainer={isNewContainer}&targetContainerId={targetContainerId}",
@@ -240,7 +194,12 @@ fun ZoozNavGraph(
             SetupWizardScreen(
                 viewModel = viewModel,
                 onNavigateToTerminal = {
-                    navController.popBackStack()
+                    navController.navigate(ZoozRoute.Home.route) {
+                        popUpTo(ZoozRoute.Home.route) {
+                            inclusive = false
+                        }
+                        launchSingleTop = true
+                    }
                 }
             )
         }
@@ -286,6 +245,8 @@ fun ZoozNavGraph(
                     }
                 },
                 onNavigateToDesktop = { containerId ->
+                    val currentDe = app.guiServerManager.state.value.desktopEnv
+                    app.guiServerManager.startServer(containerId, currentDe, GuiDisplayMode.NATIVE_VNC)
                     navController.navigate(ZoozRoute.GuiViewer.route(containerId)) {
                         launchSingleTop = true
                     }
@@ -312,7 +273,11 @@ fun ZoozNavGraph(
         composable(ZoozRoute.About.route) {
             AboutScreen(
                 onBack = {
-                    navController.popBackStack()
+                    if (!navController.popBackStack()) {
+                        navController.navigate(ZoozRoute.Home.route) {
+                            launchSingleTop = true
+                        }
+                    }
                 }
             )
         }
@@ -328,7 +293,11 @@ fun ZoozNavGraph(
                     nullable = true
                     defaultValue = null
                 }
-            )
+            ),
+            enterTransition = { fadeIn(tween(220)) },
+            exitTransition = { fadeOut(tween(180)) },
+            popEnterTransition = { fadeIn(tween(220)) },
+            popExitTransition = { fadeOut(tween(180)) }
         ) { backStackEntry ->
             val containerId = backStackEntry.arguments?.getString("containerId") ?: "default"
             val initialWorkDirEncoded = backStackEntry.arguments?.getString("initialWorkDir")
@@ -350,7 +319,11 @@ fun ZoozNavGraph(
             TerminalScreen(
                 viewModel = viewModel,
                 onBack = {
-                    navController.popBackStack()
+                    if (!navController.popBackStack()) {
+                        navController.navigate(ZoozRoute.Home.route) {
+                            launchSingleTop = true
+                        }
+                    }
                 },
                 onOpenSettings = {
                     navController.navigate(ZoozRoute.Settings.route(containerId)) {
@@ -363,7 +336,9 @@ fun ZoozNavGraph(
                     }
                 },
                 onOpenEditor = {
-                    navigateQuickly(ZoozRoute.Editor.route(containerId))
+                    navController.navigate(ZoozRoute.Editor.route(containerId)) {
+                        launchSingleTop = true
+                    }
                 },
                 onOpenBrowser = {
                     navController.navigate(ZoozRoute.Browser.route()) {
@@ -398,7 +373,11 @@ fun ZoozNavGraph(
             EditorScreen(
                 viewModel = viewModel,
                 onBack = {
-                    navController.popBackStack()
+                    if (!navController.popBackStack()) {
+                        navController.navigate(ZoozRoute.Home.route) {
+                            launchSingleTop = true
+                        }
+                    }
                 },
                 onOpenTerminalHere = { linuxPath ->
                     navController.navigate(ZoozRoute.Terminal.route(containerId, initialWorkDir = linuxPath)) {
@@ -425,7 +404,9 @@ fun ZoozNavGraph(
                     }
                 },
                 onOpenTerminal = {
-                    navigateQuickly(ZoozRoute.Terminal.route(containerId))
+                    navController.navigate(ZoozRoute.Terminal.route(containerId)) {
+                        launchSingleTop = true
+                    }
                 },
                 onOpenBrowser = {
                     navController.navigate(ZoozRoute.Browser.route()) {
@@ -443,7 +424,11 @@ fun ZoozNavGraph(
         composable(ZoozRoute.EditorSettings.route) {
             EditorSettingsScreen(
                 onBack = {
-                    navController.popBackStack()
+                    if (!navController.popBackStack()) {
+                        navController.navigate(ZoozRoute.Home.route) {
+                            launchSingleTop = true
+                        }
+                    }
                 }
             )
         }
@@ -458,7 +443,11 @@ fun ZoozNavGraph(
             val viewModel: BrowserViewModel = viewModel(factory = factory)
             BrowserScreen(
                 onBack = {
-                    navController.popBackStack()
+                    if (!navController.popBackStack()) {
+                        navController.navigate(ZoozRoute.Home.route) {
+                            launchSingleTop = true
+                        }
+                    }
                 },
                 viewModel = viewModel
             )
@@ -470,7 +459,11 @@ fun ZoozNavGraph(
                 navArgument("containerId") {
                     type = NavType.StringType
                 }
-            )
+            ),
+            enterTransition = { fadeIn(tween(220)) },
+            exitTransition = { fadeOut(tween(180)) },
+            popEnterTransition = { fadeIn(tween(220)) },
+            popExitTransition = { fadeOut(tween(180)) }
         ) { backStackEntry ->
             val containerId = backStackEntry.arguments?.getString("containerId") ?: return@composable
 
@@ -486,7 +479,11 @@ fun ZoozNavGraph(
                 containerId = containerId,
                 containerName = containerName,
                 onBack = {
-                    navController.popBackStack()
+                    if (!navController.popBackStack()) {
+                        navController.navigate(ZoozRoute.Home.route) {
+                            launchSingleTop = true
+                        }
+                    }
                 }
             )
         }
@@ -521,7 +518,11 @@ fun ZoozNavGraph(
                 viewModel = viewModel,
                 serverManager = app.guiServerManager,
                 onBack = {
-                    navController.popBackStack()
+                    if (!navController.popBackStack()) {
+                        navController.navigate(ZoozRoute.Home.route) {
+                            launchSingleTop = true
+                        }
+                    }
                 },
                 guiSettingsContent = {
                     GuiSettingsSection(
@@ -533,3 +534,4 @@ fun ZoozNavGraph(
         }
     }
 }
+

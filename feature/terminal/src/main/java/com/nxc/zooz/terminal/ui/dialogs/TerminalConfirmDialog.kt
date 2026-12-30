@@ -23,8 +23,6 @@ fun TerminalConfirmDialog(
             Pair("Tutup Sesi '${state.sessionTitle}'?", "Proses aktif dalam sesi ini akan dihentikan.")
         is TerminalConfirmDialogState.ResetTerminal ->
             Pair("Reset Sesi Terminal?", "Buffer terminal akan dibersihkan dan sesi akan dimulai ulang.")
-        is TerminalConfirmDialogState.ConfirmBack ->
-            Pair("Keluar dari Terminal?", "Sesi Linux PRoot masih berjalan di latar belakang (dapat diakses kembali dari notification).")
         is TerminalConfirmDialogState.Custom ->
             Pair(state.title, state.message)
     }

@@ -13,7 +13,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -40,7 +42,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nxc.zooz.editor.storage.EditorSettingsStore
 import com.nxc.zooz.editor.model.*
-import com.nxc.zooz.editor.ui.components.EditorMoreAction
 import com.nxc.zooz.editor.ui.components.ExplorerSidebar
 import com.nxc.zooz.editor.ui.components.ZoozCodeEditor
 import com.nxc.zooz.editor.ui.dialogs.*
@@ -77,7 +78,6 @@ fun EditorScreen(
     val currentTheme = remember(editorSettings.themeId) {
         EditorThemeModel.find(context, editorSettings.themeId)
     }
-    var moreExpanded by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var showCreateFolderDialog by remember { mutableStateOf(false) }
     var newFileName by remember { mutableStateOf("") }
@@ -517,24 +517,6 @@ fun EditorScreen(
                                 tint = if (uiState.activeTab?.isDirty == true) Color(0xFF00E5CC) else Color(0xFF8B949E)
                             )
                         }
-                        IconButton(onClick = { moreExpanded = true }) {
-                            Icon(Icons.Rounded.MoreVert, contentDescription = "Menu")
-                        }
-                        EditorMoreAction(
-                            expanded = moreExpanded,
-                            onDismissRequest = { moreExpanded = false },
-                            onRunInTerminal = { viewModel.runActiveFileInTerminal(context) },
-                            onFindReplace = {
-                                val bufferId = uiState.activeTab?.bufferId ?: -1L
-                                if (bufferId >= 0) {
-                                    showFindBar = true
-                                }
-                            },
-                            onOpenTerminal = onOpenTerminal,
-                            onOpenBrowser = onOpenBrowser,
-                            onOpenEditorSettings = onOpenEditorSettings,
-                            isEnabled = uiState.activeTab != null
-                        )
                     }
                 )
             }
@@ -639,112 +621,149 @@ fun EditorScreen(
 
 
                 // Slim Status Bar at the bottom
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(1.dp)
-                            .background(Color.White.copy(alpha = 0.09f))
-                    )
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = Color(0xFF141A24),
-                        tonalElevation = 0.dp
-                    ) {
-                        Row(
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val showUtf8 = this.maxWidth >= 400.dp
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .imePadding()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .height(1.dp)
+                                .background(Color.White.copy(alpha = 0.09f))
+                        )
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            color = Color(0xFF141A24),
+                            tonalElevation = 0.dp
                         ) {
                             Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .imePadding()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Surface(
-                                    onClick = { showGoToLineDialog = true },
-                                    modifier = Modifier.height(22.dp),
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = Color(0xFF21262D)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxHeight()
-                                            .padding(horizontal = 6.dp),
-                                        contentAlignment = Alignment.Center
+                                    Surface(
+                                        onClick = { showGoToLineDialog = true },
+                                        modifier = Modifier.height(22.dp),
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = Color(0xFF21262D)
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .padding(horizontal = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Ln $currentLine, Col $currentCol",
+                                                color = Color(0xFF8B949E),
+                                                fontSize = 10.sp,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+
+                                    val ext = uiState.activeTab?.fileName?.substringAfterLast('.', "")?.uppercase()?.ifBlank { "TXT" } ?: "TXT"
+                                    Text(
+                                        text = ext,
+                                        color = Color(0xFF8B949E),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+
+                                    if (showUtf8) {
                                         Text(
-                                            text = "Ln $currentLine, Col $currentCol",
+                                            text = "UTF-8",
                                             color = Color(0xFF8B949E),
-                                            fontSize = 10.sp
-                                        )
-                                    }
-                                }
-
-                                val ext = uiState.activeTab?.fileName?.substringAfterLast('.', "")?.uppercase()?.ifBlank { "TXT" } ?: "TXT"
-                                Text(
-                                    text = ext,
-                                    color = Color(0xFF8B949E),
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-
-                                Text(
-                                    text = "UTF-8",
-                                    color = Color(0xFF8B949E),
-                                    fontSize = 10.sp
-                                )
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Surface(
-                                    onClick = { showCustomizationSheet = true },
-                                    modifier = Modifier.height(22.dp),
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = Color(0xFF141A24),
-                                    border = BorderStroke(1.dp, Color(0xFF22D3EE))
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxHeight()
-                                            .padding(horizontal = 6.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.Palette,
-                                            contentDescription = "Kustomisasi Editor",
-                                            tint = Color(0xFF22D3EE),
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                    }
-                                }
-
-                                Surface(
-                                    onClick = {
-                                        EditorSettingsStore.getInstance(context).update { it.copy(wordWrap = !it.wordWrap) }
-                                    },
-                                    modifier = Modifier.height(22.dp),
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = if (editorSettings.wordWrap) Color(0xFF238636) else Color(0xFF21262D)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxHeight()
-                                            .padding(horizontal = 6.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "WRAP",
-                                            color = if (editorSettings.wordWrap) Color.White else Color(0xFF8B949E),
                                             fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold
+                                            maxLines = 1
                                         )
+                                    }
+                                }
+
+                                Spacer(modifier = Modifier.weight(1f))
+
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val isTabActive = uiState.activeTab != null
+                                    StatusBarIconButton(
+                                        icon = Icons.Rounded.PlayArrow,
+                                        contentDescription = "Run in Terminal",
+                                        accent = Color(0xFF10B981),
+                                        enabled = isTabActive,
+                                        onClick = { viewModel.runActiveFileInTerminal(context) }
+                                    )
+                                    StatusBarIconButton(
+                                        icon = Icons.Rounded.Terminal,
+                                        contentDescription = "Buka Terminal",
+                                        accent = Color(0xFF2DD4BF),
+                                        enabled = true,
+                                        onClick = { onOpenTerminal() }
+                                    )
+                                    StatusBarIconButton(
+                                        icon = Icons.Rounded.Language,
+                                        contentDescription = "Browser View",
+                                        accent = Color(0xFF818CF8),
+                                        enabled = true,
+                                        onClick = { onOpenBrowser() }
+                                    )
+                                    StatusBarIconButton(
+                                        icon = Icons.Rounded.FindReplace,
+                                        contentDescription = "Find & Replace",
+                                        accent = Color(0xFF22D3EE),
+                                        enabled = isTabActive,
+                                        onClick = {
+                                            val bufferId = uiState.activeTab?.bufferId ?: -1L
+                                            if (bufferId >= 0) {
+                                                showFindBar = true
+                                            }
+                                        }
+                                    )
+                                    StatusBarIconButton(
+                                        icon = Icons.Rounded.Tune,
+                                        contentDescription = "Pengaturan Editor",
+                                        accent = Color(0xFFCBD5E1),
+                                        enabled = true,
+                                        onClick = { onOpenEditorSettings() }
+                                    )
+                                    StatusBarIconButton(
+                                        icon = Icons.Outlined.Palette,
+                                        contentDescription = "Kustomisasi Editor",
+                                        accent = Color(0xFF22D3EE),
+                                        enabled = true,
+                                        onClick = { showCustomizationSheet = true }
+                                    )
+                                    Surface(
+                                        onClick = {
+                                            EditorSettingsStore.getInstance(context).update { it.copy(wordWrap = !it.wordWrap) }
+                                        },
+                                        modifier = Modifier.height(22.dp),
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = if (editorSettings.wordWrap) Color(0xFF238636) else Color(0xFF21262D)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxHeight()
+                                                .padding(horizontal = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "WRAP",
+                                                color = if (editorSettings.wordWrap) Color.White else Color(0xFF8B949E),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -755,3 +774,36 @@ fun EditorScreen(
         }
     }
 }
+
+@Composable
+private fun StatusBarIconButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+    accent: Color,
+    enabled: Boolean = true,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.height(22.dp),
+        shape = RoundedCornerShape(4.dp),
+        color = accent.copy(alpha = if (enabled) 0.10f else 0.05f),
+        border = BorderStroke(1.dp, accent.copy(alpha = if (enabled) 0.25f else 0.10f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = 5.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = if (enabled) accent else accent.copy(alpha = 0.4f),
+                modifier = Modifier.size(13.dp)
+            )
+        }
+    }
+}
+

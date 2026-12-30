@@ -18,6 +18,7 @@
     <string name="action_retry_install">Ulangi Instalasi</string>
     <string name="action_safe_mode_no_seccomp">Mode Aman (No Seccomp)</string>
     <string name="action_open_terminal">Buka Terminal</string>
+    <string name="action_install_completed">Instalasi Selesai</string>
     <string name="action_save">Simpan</string>
     <string name="action_cancel">Batal</string>
     <string name="action_confirm">Konfirmasi</string>

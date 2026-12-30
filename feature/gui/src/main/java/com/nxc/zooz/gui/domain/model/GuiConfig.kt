@@ -1,5 +1,24 @@
 package com.nxc.zooz.gui.domain.model
 
+enum class CursorDpiPreset(val label: String, val multiplier: Float, val sublabel: String) {
+    DPI_400("400", 0.7f, "Presisi"),
+    DPI_800("800", 1.0f, "Normal"),
+    DPI_1200("1200", 1.4f, "Cepat"),
+    DPI_1600("1600", 1.9f, "Ultra");
+
+    companion object {
+        fun fromSensitivity(sensitivity: Float): CursorDpiPreset {
+            return entries.minByOrNull { kotlin.math.abs(it.multiplier - sensitivity) } ?: DPI_800
+        }
+    }
+}
+
+enum class DesktopOrientation(val label: String) {
+    AUTO("Auto"),
+    PORTRAIT("Portrait"),
+    LANDSCAPE("Landscape")
+}
+
 enum class GuiResolution(val label: String, val width: Int, val height: Int) {
     AUTO("Otomatis (AUTO)", 0, 0),
     HD("HD (1280x720)", 1280, 720),
@@ -48,5 +67,8 @@ data class GuiContainerConfig(
     val clipboardSync: Boolean = true,
     val displayMode: GuiDisplayMode = GuiDisplayMode.NATIVE_VNC,
     val autoShowKeyboardOnTap: Boolean = false,
-    val trackpadSensitivity: Float = 1.2f
+    val cursorDpi: CursorDpiPreset = CursorDpiPreset.DPI_800,
+    val desktopOrientation: DesktopOrientation = DesktopOrientation.AUTO,
+    val naturalScroll: Boolean = true,
+    val trackpadSensitivity: Float = cursorDpi.multiplier
 )

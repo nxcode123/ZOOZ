@@ -416,9 +416,7 @@ class TerminalViewModel(
         }
     }
 
-    fun requestConfirmBack() {
-        _uiState.update { it.copy(confirmDialogState = TerminalConfirmDialogState.ConfirmBack) }
-    }
+
 
     fun clearActiveOutput() {
         val activeId = _uiState.value.activeSessionId ?: return
@@ -536,13 +534,6 @@ class TerminalViewModel(
             is TerminalConfirmDialogState.ResetTerminal -> {
                 clearActiveOutput()
                 dismissConfirmDialog()
-            }
-            is TerminalConfirmDialogState.ConfirmBack -> {
-                dismissConfirmDialog()
-                viewModelScope.launch {
-                    delay(120)
-                    _effects.send(TerminalUiEffect.NavigateBack)
-                }
             }
             is TerminalConfirmDialogState.Custom -> {
                 state.onConfirm()

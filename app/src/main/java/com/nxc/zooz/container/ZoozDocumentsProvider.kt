@@ -120,12 +120,22 @@ class ZoozDocumentsProvider : DocumentsProvider() {
             throw FileNotFoundException("Parent bukan direktori: $parentDocumentId")
         }
 
-        val safeName = displayName.replace("/", "_")
+        val safeName = displayName.replace("/", "_").replace("\\", "_").replace("..", "_")
         var newFile = File(parent, safeName)
         var index = 1
         while (newFile.exists()) {
             newFile = File(parent, "${safeName}_$index")
             index++
+        }
+
+        val (containerId, _) = splitDocumentId(parentDocumentId)
+        val ctx = context ?: throw FileNotFoundException("Context tidak tersedia")
+        val container = loadContainerRoots(ctx).firstOrNull { it.id == containerId }
+            ?: throw FileNotFoundException("Kontainer tidak ditemukan: $containerId")
+        val rootfsCanonical = container.rootfsDir.canonicalFile
+        val newFileCanonical = runCatching { newFile.canonicalFile }.getOrElse { newFile }
+        if (!newFileCanonical.absolutePath.startsWith(rootfsCanonical.absolutePath + File.separator)) {
+            throw SecurityException("Akses path traversal diblokir pada pembuatan file")
         }
 
         val created = if (mimeType == Document.MIME_TYPE_DIR) {
@@ -138,7 +148,7 @@ class ZoozDocumentsProvider : DocumentsProvider() {
             throw FileNotFoundException("Gagal membuat dokumen: ${newFile.absolutePath}")
         }
 
-        val (containerId, parentRel) = splitDocumentId(parentDocumentId)
+        val (_, parentRel) = splitDocumentId(parentDocumentId)
         val childRel = if (parentRel.isEmpty()) newFile.name else "$parentRel/${newFile.name}"
         return "$containerId$DOC_SEP$childRel"
     }
@@ -162,8 +172,18 @@ class ZoozDocumentsProvider : DocumentsProvider() {
         }
         val source = resolveFile(documentId)
         val parent = source.parentFile ?: throw FileNotFoundException("Parent tidak ditemukan")
-        val safeName = displayName.replace("/", "_")
+        val safeName = displayName.replace("/", "_").replace("\\", "_").replace("..", "_")
         val dest = File(parent, safeName)
+
+        val ctx = context ?: throw FileNotFoundException("Context tidak tersedia")
+        val container = loadContainerRoots(ctx).firstOrNull { it.id == containerId }
+            ?: throw FileNotFoundException("Kontainer tidak ditemukan: $containerId")
+        val rootfsCanonical = container.rootfsDir.canonicalFile
+        val destCanonical = runCatching { dest.canonicalFile }.getOrElse { dest }
+        if (!destCanonical.absolutePath.startsWith(rootfsCanonical.absolutePath + File.separator)) {
+            throw SecurityException("Akses path traversal diblokir pada ubah nama file")
+        }
+
         if (!source.renameTo(dest)) {
             throw IOException("Gagal mengganti nama ke $safeName")
         }

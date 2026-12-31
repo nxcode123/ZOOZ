@@ -32,6 +32,7 @@ class ZoozApp : Application() {
     val guiEnvironmentInstaller get() = container.guiEnvironmentInstaller
     val guiConfigStore get() = container.guiConfigStore
     val guiServerManager get() = container.guiServerManager
+    val browserTabManager get() = container.browserTabManager
 
     override fun onCreate() {
         super.onCreate()

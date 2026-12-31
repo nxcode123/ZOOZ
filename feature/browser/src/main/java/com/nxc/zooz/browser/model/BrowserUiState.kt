@@ -27,6 +27,7 @@ data class BrowserUiState(
     val logs: List<ConsoleLogEntry> = emptyList(),
     val showDevPortBar: Boolean = true,
     val isBrowserFullscreen: Boolean = false,
+    val isPlayInBackground: Boolean = true,
     val containers: List<ProotContainer> = emptyList(),
     val pendingDownload: PendingDownload? = null,
     val pendingNewWindowUrl: String? = null,

@@ -60,24 +60,31 @@ object TerminalSelectionHelper {
         end: TerminalPos?
     ): String {
         if (vp == null || start == null || end == null) return ""
+        val lines = vp.lines
+        if (lines.isEmpty()) return ""
+
         val from = if (start <= end) start else end
         val to = if (start <= end) end else start
-        val lines = vp.lines
+
+        val clampedFromRow = from.row.coerceIn(0, lines.lastIndex)
+        val clampedToRow = to.row.coerceIn(0, lines.lastIndex)
 
         val sb = StringBuilder()
-        for (r in from.row..to.row) {
-            if (r !in lines.indices) continue
+        for (r in clampedFromRow..clampedToRow) {
             val cells = lines[r].cells
-            val colStart = if (r == from.row) from.col.coerceIn(0, max(0, cells.size - 1)) else 0
-            val colEnd = if (r == to.row) to.col.coerceIn(0, max(0, cells.size - 1)) else cells.size - 1
+            if (cells.isEmpty()) continue
+            val maxCol = max(0, cells.size - 1)
+            val colStart = if (r == clampedFromRow) from.col.coerceIn(0, maxCol) else 0
+            val colEnd = if (r == clampedToRow) to.col.coerceIn(0, maxCol) else maxCol
 
             if (colStart <= colEnd && colStart < cells.size) {
-                val lineChars = cells.subList(colStart, (colEnd + 1).coerceAtMost(cells.size))
+                val endIdx = (colEnd + 1).coerceAtMost(cells.size)
+                val lineChars = cells.subList(colStart, endIdx)
                     .map { if (it.c == '\u0000') ' ' else it.c }
                     .joinToString("")
 
                 sb.append(lineChars.trimEnd())
-                if (r < to.row) {
+                if (r < clampedToRow) {
                     sb.append("\n")
                 }
             }

@@ -1,11 +1,14 @@
 package com.nxc.zooz.terminal.ui.components.bars
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -13,8 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -131,17 +133,18 @@ fun TerminalCommandBar(
                 .focusRequester(focusRequester)
         )
 
-        Button(
-            onClick = onSubmitCommand,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = TerminalCursorColor,
-                contentColor = Color(0xFF002926)
-            ),
-            modifier = Modifier.size(40.dp)
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(TerminalCursorColor)
+                .clickable(onClick = onSubmitCommand),
+            contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.Send,
                 contentDescription = stringResource(R.string.action_send),
+                tint = Color(0xFF002926),
                 modifier = Modifier.size(16.dp)
             )
         }

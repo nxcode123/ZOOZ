@@ -18,12 +18,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import com.nxc.zooz.core.theme.ZoozBrandFont
 import com.nxc.zooz.gui.data.settings.GuiConfigStore
 import com.nxc.zooz.gui.domain.model.DesktopEnvironment
-import com.nxc.zooz.gui.domain.model.GuiResolution
+import com.nxc.zooz.gui.domain.model.DesktopProfileMode
+import com.nxc.zooz.gui.domain.model.GuiContainerConfig
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,8 +41,8 @@ fun GuiLauncherSheet(
     }
     val context = LocalContext.current
     val configStore = remember(context) { GuiConfigStore(context) }
-    var config by remember(containerId) {
-        mutableStateOf(containerId?.let { configStore.loadConfig(it) })
+    val config = remember(containerId) {
+        containerId?.let { configStore.loadConfig(it) }
     }
 
     ModalBottomSheet(
@@ -235,44 +236,54 @@ fun GuiLauncherSheet(
 
                 HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
-                Text(
-                    text = "Mode Resolusi:",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFamily = ZoozBrandFont,
-                        color = Color(0xFF22D3EE)
-                    )
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                val effectiveConfig = config ?: GuiContainerConfig(containerId = containerId ?: "")
+                val profileLabel = effectiveConfig.desktopProfileMode.label
+                val resName = effectiveConfig.resolution.name
+                val orientationLabel = effectiveConfig.desktopOrientation.label
+                val dpiLabel = effectiveConfig.cursorDpi.label
+
+                val audioStatus = if (effectiveConfig.soundEnabled) "Audio ON" else "Audio OFF"
+                val clipStatus = if (effectiveConfig.clipboardSync) "Clipboard ON" else "Clipboard OFF"
+                val scrollStatus = if (effectiveConfig.naturalScroll) "Natural Scroll ON" else "Natural Scroll OFF"
+                val row2Text = if (effectiveConfig.desktopProfileMode == DesktopProfileMode.GAME_2D) {
+                    val fpsLockStatus = if (effectiveConfig.gamePointerCapture) "ON" else "OFF"
+                    "$audioStatus · $clipStatus · $scrollStatus · FPS Lock $fpsLockStatus"
+                } else {
+                    "$audioStatus · $clipStatus · $scrollStatus"
+                }
+
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0D121B))
+                        .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp)
                 ) {
-                    GuiResolution.entries.forEach { res ->
-                        val selected = config?.resolution == res
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                config?.let { cur ->
-                                    val updated = cur.copy(resolution = res)
-                                    config = updated
-                                    configStore.saveConfig(updated)
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = Color(0xFF0C131D),
-                                labelColor = Color(0xFF8B98A9),
-                                selectedContainerColor = Color(0xFF0C2A33),
-                                selectedLabelColor = Color(0xFF22D3EE)
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = Color.White.copy(alpha = 0.08f),
-                                selectedBorderColor = Color(0xFF22D3EE).copy(alpha = 0.6f)
-                            ),
-                            label = { Text(res.name, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "Pengaturan aktif",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                fontFamily = ZoozBrandFont,
+                                color = Color(0xFF8B98A9)
+                            )
+                        )
+                        Text(
+                            text = "$profileLabel · $resName · $orientationLabel · $dpiLabel DPI",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                color = Color(0xFFCBD5E1)
+                            )
+                        )
+                        Text(
+                            text = row2Text,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 10.sp,
+                                color = Color(0xFF8B98A9)
+                            )
                         )
                     }
                 }

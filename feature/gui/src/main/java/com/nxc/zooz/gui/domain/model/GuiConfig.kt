@@ -1,5 +1,61 @@
 package com.nxc.zooz.gui.domain.model
 
+import android.os.Build
+import androidx.compose.ui.graphics.Color
+import java.io.File
+
+enum class DesktopProfileMode(val label: String, val badge: String? = null, val color: Color) {
+    STANDARD("Standard", null, Color(0xFF22D3EE)), // Cyan #22D3EE
+    GAME_2D("Game 2D", null, Color(0xFF10B981)),   // Emerald #10B981
+    GAMING_3D("3D / PC", "BETA", Color(0xFF818CF8)) // Indigo #818CF8
+}
+
+data class Gaming3dCompatibilityResult(
+    val isCompatible: Boolean,
+    val message: String
+)
+
+fun checkGaming3dCompatibility(
+    rootfsDir: File?,
+    supportedAbis: Array<String> = Build.SUPPORTED_ABIS ?: emptyArray()
+): Gaming3dCompatibilityResult {
+    val isArm64 = supportedAbis.contains("arm64-v8a")
+    if (!isArm64) {
+        return Gaming3dCompatibilityResult(
+            false,
+            "Memerlukan perangkat ARM64 & distro glibc, tidak tersedia di Alpine/32-bit."
+        )
+    }
+    if (rootfsDir == null || !rootfsDir.exists()) {
+        return Gaming3dCompatibilityResult(
+            true,
+            "Segera hadir: VirGL / Turnip+Zink & Box64+Wine untuk container ARM64 glibc."
+        )
+    }
+    val osReleaseFile = listOf(
+        File(rootfsDir, "etc/os-release"),
+        File(rootfsDir, "usr/lib/os-release")
+    ).firstOrNull { it.exists() && it.isFile }
+
+    val osReleaseContent = osReleaseFile?.let {
+        runCatching { it.readText().lowercase() }.getOrDefault("")
+    } ?: ""
+
+    val hasAlpineRelease = File(rootfsDir, "etc/alpine-release").exists()
+    val isAlpine = osReleaseContent.contains("alpine") || osReleaseContent.contains("musl") || hasAlpineRelease
+
+    if (isAlpine) {
+        return Gaming3dCompatibilityResult(
+            false,
+            "Memerlukan perangkat ARM64 & distro glibc, tidak tersedia di Alpine/32-bit."
+        )
+    }
+    return Gaming3dCompatibilityResult(
+        true,
+        "Segera hadir: VirGL / Turnip+Zink & Box64+Wine untuk container ARM64 glibc."
+    )
+}
+
 enum class CursorDpiPreset(val label: String, val multiplier: Float, val sublabel: String) {
     DPI_400("400", 0.7f, "Presisi"),
     DPI_800("800", 1.0f, "Normal"),
@@ -70,5 +126,7 @@ data class GuiContainerConfig(
     val cursorDpi: CursorDpiPreset = CursorDpiPreset.DPI_800,
     val desktopOrientation: DesktopOrientation = DesktopOrientation.AUTO,
     val naturalScroll: Boolean = true,
-    val trackpadSensitivity: Float = cursorDpi.multiplier
+    val trackpadSensitivity: Float = cursorDpi.multiplier,
+    val desktopProfileMode: DesktopProfileMode = DesktopProfileMode.STANDARD,
+    val gamePointerCapture: Boolean = false
 )

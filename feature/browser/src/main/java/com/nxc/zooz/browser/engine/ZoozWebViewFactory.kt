@@ -30,9 +30,12 @@ object ZoozWebViewFactory {
                 builtInZoomControls = true
                 displayZoomControls = false
                 allowFileAccess = false
+                allowFileAccessFromFileURLs = false
+                allowUniversalAccessFromFileURLs = false
                 setSupportMultipleWindows(true)
                 javaScriptCanOpenWindowsAutomatically = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                mediaPlaybackRequiresUserGesture = false
                 cacheMode = if (BrowserUrlHelper.isLocalUrl(currentUrl)) {
                     WebSettings.LOAD_NO_CACHE
                 } else {

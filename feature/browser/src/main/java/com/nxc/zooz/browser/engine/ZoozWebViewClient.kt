@@ -36,11 +36,13 @@ class ZoozWebViewClient(
                 WebSettings.LOAD_DEFAULT
             }
         }
+        com.nxc.zooz.browser.manager.BrowserTabManager.injectBackgroundMediaScript(view)
         onPageStarted(url)
         onNavigationUpdated(view?.canGoBack() == true, view?.canGoForward() == true, url)
     }
 
     override fun onPageFinished(view: WebView?, url: String?) {
+        com.nxc.zooz.browser.manager.BrowserTabManager.injectBackgroundMediaScript(view)
         onPageFinished(url)
         onNavigationUpdated(view?.canGoBack() == true, view?.canGoForward() == true, url)
     }

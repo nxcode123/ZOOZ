@@ -167,25 +167,30 @@ class SettingsViewModel(
     fun createBackup() {
         if (_uiState.value.isBusy) return
         val label = _uiState.value.backupLabelInput.takeIf { it.isNotBlank() }
-        viewModelScope.launch {
+        viewModelScope.launch(dispatchers.io) {
             _uiState.update { it.copy(isBusy = true, operationMessage = "Membuat snapshot backup...", operationFraction = 0.05f) }
-            manageBackup.createBackup(containerId, label).collect { item ->
-                when (item) {
-                    is AppResult.Progress -> _uiState.update {
-                        it.copy(isBusy = true, operationMessage = item.message, operationFraction = item.fraction)
-                    }
-                    is AppResult.Success -> {
-                        _uiState.update {
-                            it.copy(isBusy = false, backupLabelInput = "", operationMessage = null, operationFraction = null)
+            runCatching {
+                manageBackup.createBackup(containerId, label).collect { item ->
+                    when (item) {
+                        is AppResult.Progress -> _uiState.update {
+                            it.copy(isBusy = true, operationMessage = item.message, operationFraction = item.fraction)
                         }
-                        refreshBackups()
-                        _effects.send(SettingsUiEffect.ShowSnackbar("Backup dibuat: ${item.data.displayName}"))
-                    }
-                    is AppResult.Error -> {
-                        _uiState.update { it.copy(isBusy = false, operationMessage = null, operationFraction = null) }
-                        _effects.send(SettingsUiEffect.ShowSnackbar(item.message))
+                        is AppResult.Success -> {
+                            _uiState.update {
+                                it.copy(isBusy = false, backupLabelInput = "", operationMessage = null, operationFraction = null)
+                            }
+                            refreshBackups()
+                            _effects.send(SettingsUiEffect.ShowSnackbar("Backup dibuat: ${item.data.displayName}"))
+                        }
+                        is AppResult.Error -> {
+                            _uiState.update { it.copy(isBusy = false, operationMessage = null, operationFraction = null) }
+                            _effects.send(SettingsUiEffect.ShowSnackbar("Gagal membuat backup: ${item.message}"))
+                        }
                     }
                 }
+            }.onFailure { ex ->
+                _uiState.update { it.copy(isBusy = false, operationMessage = null, operationFraction = null) }
+                _effects.send(SettingsUiEffect.ShowSnackbar("Gagal membuat backup: ${ex.message ?: "Kesalahan tidak diketahui"}"))
             }
         }
     }
@@ -201,26 +206,31 @@ class SettingsViewModel(
     fun confirmRestore() {
         val snapshot = _uiState.value.pendingRestoreSnapshot ?: return
         _uiState.update { it.copy(pendingRestoreSnapshot = null) }
-        viewModelScope.launch {
+        viewModelScope.launch(dispatchers.io) {
             closeTargetSessions()
             _uiState.update {
                 it.copy(isBusy = true, operationMessage = "Memulihkan snapshot ${snapshot.displayName}...", operationFraction = 0.1f)
             }
-            manageBackup.restoreBackup(containerId, snapshot).collect { item ->
-                when (item) {
-                    is AppResult.Progress -> _uiState.update {
-                        it.copy(isBusy = true, operationMessage = item.message, operationFraction = item.fraction)
-                    }
-                    is AppResult.Success -> {
-                        _uiState.update { it.copy(isBusy = false, operationMessage = null, operationFraction = null) }
-                        loadContainerContext()
-                        _effects.send(SettingsUiEffect.ShowSnackbar("Rootfs berhasil di-restore."))
-                    }
-                    is AppResult.Error -> {
-                        _uiState.update { it.copy(isBusy = false, operationMessage = null, operationFraction = null) }
-                        _effects.send(SettingsUiEffect.ShowSnackbar(item.message))
+            runCatching {
+                manageBackup.restoreBackup(containerId, snapshot).collect { item ->
+                    when (item) {
+                        is AppResult.Progress -> _uiState.update {
+                            it.copy(isBusy = true, operationMessage = item.message, operationFraction = item.fraction)
+                        }
+                        is AppResult.Success -> {
+                            _uiState.update { it.copy(isBusy = false, operationMessage = null, operationFraction = null) }
+                            loadContainerContext()
+                            _effects.send(SettingsUiEffect.ShowSnackbar("Rootfs berhasil di-restore."))
+                        }
+                        is AppResult.Error -> {
+                            _uiState.update { it.copy(isBusy = false, operationMessage = null, operationFraction = null) }
+                            _effects.send(SettingsUiEffect.ShowSnackbar("Gagal me-restore backup: ${item.message}"))
+                        }
                     }
                 }
+            }.onFailure { ex ->
+                _uiState.update { it.copy(isBusy = false, operationMessage = null, operationFraction = null) }
+                _effects.send(SettingsUiEffect.ShowSnackbar("Gagal me-restore backup: ${ex.message ?: "Kesalahan tidak diketahui"}"))
             }
         }
     }

@@ -5,6 +5,7 @@ import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -16,6 +17,9 @@ import com.nxc.zooz.data.nativebridge.CellState
 import com.nxc.zooz.data.nativebridge.TerminalViewportState
 import com.nxc.zooz.terminal.ui.components.input.TerminalPos
 import com.nxc.zooz.terminal.ui.components.input.TerminalSelectionHelper
+
+private val MONO_NORMAL: Typeface = Typeface.MONOSPACE
+private val MONO_BOLD: Typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
 
 @Composable
 fun TerminalCanvas(
@@ -31,6 +35,8 @@ fun TerminalCanvas(
     cursorAlpha: Float,
     modifier: Modifier = Modifier
 ) {
+    val textBuffer = remember { CharArray(512) }
+
     Canvas(modifier = modifier.fillMaxSize()) {
         val viewport = viewportState ?: return@Canvas
         val displayRows = viewport.rows
@@ -85,7 +91,7 @@ fun TerminalCanvas(
                 }
             }
 
-            // 2. Text Rendering with Token Splitting on Spaces and Wide Chars & Exact Grid Positioning
+            // 2. Text Rendering with Run-Length Allocation-Free Canvas Drawing
             c = 0
             while (c < displayCols) {
                 val cell = if (c < rowCells.size) rowCells[c] else CellState()
@@ -104,11 +110,14 @@ fun TerminalCanvas(
 
                 if (isWide) {
                     textPaint.color = fgArgb
-                    textPaint.typeface = Typeface.create(Typeface.MONOSPACE, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                    textPaint.typeface = if (bold) MONO_BOLD else MONO_NORMAL
                     textPaint.isUnderlineText = underline
 
+                    textBuffer[0] = ch
                     canvas.drawText(
-                        ch.toString(),
+                        textBuffer,
+                        0,
+                        1,
                         c * cellWidthPx,
                         yBaseline,
                         textPaint
@@ -116,10 +125,11 @@ fun TerminalCanvas(
                     c += 2
                 } else {
                     val runStart = c
-                    val sb = StringBuilder().append(ch)
+                    var bufLen = 0
+                    textBuffer[bufLen++] = ch
                     var runEnd = c
 
-                    while (runEnd + 1 < displayCols) {
+                    while (runEnd + 1 < displayCols && bufLen < textBuffer.size) {
                         val nextCell = if ((runEnd + 1) < rowCells.size) rowCells[runEnd + 1] else CellState()
                         val nextCh = nextCell.c
                         if (nextCh == ' ' || nextCh == '\u0000' || isWideChar(nextCh)) break
@@ -132,18 +142,20 @@ fun TerminalCanvas(
 
                         if (nextFgArgb == fgArgb && nextBold == bold && nextUnderline == underline) {
                             runEnd++
-                            sb.append(nextCh)
+                            textBuffer[bufLen++] = nextCh
                         } else {
                             break
                         }
                     }
 
                     textPaint.color = fgArgb
-                    textPaint.typeface = Typeface.create(Typeface.MONOSPACE, if (bold) Typeface.BOLD else Typeface.NORMAL)
+                    textPaint.typeface = if (bold) MONO_BOLD else MONO_NORMAL
                     textPaint.isUnderlineText = underline
 
                     canvas.drawText(
-                        sb.toString(),
+                        textBuffer,
+                        0,
+                        bufLen,
                         runStart * cellWidthPx,
                         yBaseline,
                         textPaint

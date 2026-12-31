@@ -45,7 +45,7 @@ class BrowserHistoryStore(context: Context) {
             visitedAt = System.currentTimeMillis()
         )
         current.add(0, entry)
-        val trimmed = if (current.size > 300) current.take(300) else current
+        val trimmed = if (current.size > 500) current.take(500) else current
         saveHistory(trimmed)
     }
 

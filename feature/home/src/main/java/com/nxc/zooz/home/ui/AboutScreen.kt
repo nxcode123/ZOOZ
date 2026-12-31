@@ -133,7 +133,7 @@ fun AboutScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = Color(0xFF090E17),
+        containerColor = Color(0xFF0B0F17),
         topBar = {
             Column {
                 TopAppBar(
@@ -155,7 +155,7 @@ fun AboutScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xFF090E17),
+                        containerColor = Color(0xFF0B0F17),
                         titleContentColor = Color.White
                     )
                 )

@@ -346,11 +346,12 @@ class RootfsRepositoryImpl(
     override suspend fun runSystemAudit(): AppResult<SystemAuditReport> = withContext(dispatchers.io) {
         paths.ensureBaseDirectories()
 
-        val statFs = StatFs(paths.baseDir.absolutePath)
-        val freeBytes = statFs.availableBytes
-        val totalBytes = statFs.totalBytes
+        val (freeBytes, totalBytes) = runCatching {
+            val statFs = StatFs(paths.baseDir.absolutePath)
+            Pair(statFs.availableBytes, statFs.totalBytes)
+        }.getOrDefault(Pair(1024L * 1024L * 1024L, 10L * 1024L * 1024L * 1024L))
 
-        val supportedAbis = Build.SUPPORTED_ABIS.toList()
+        val supportedAbis = Build.SUPPORTED_ABIS?.toList() ?: listOf("arm64-v8a")
         val primaryAbi = supportedAbis.firstOrNull() ?: "arm64-v8a"
 
         val hasProot = paths.prootBinary.exists() && paths.prootBinary.length() > 0L

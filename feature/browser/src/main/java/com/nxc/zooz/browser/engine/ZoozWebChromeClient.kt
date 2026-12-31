@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Message
 import android.view.View
 import android.webkit.ConsoleMessage
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -40,6 +41,18 @@ class ZoozWebChromeClient(
         val msg = consoleMessage ?: return false
         onConsoleLog(msg)
         return true
+    }
+
+    override fun onPermissionRequest(request: PermissionRequest?) {
+        if (request == null) return
+        val resources = request.resources
+        if (resources.contains(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)) {
+            request.grant(resources)
+        } else {
+            try {
+                super.onPermissionRequest(request)
+            } catch (_: Throwable) {}
+        }
     }
 
     override fun onShowFileChooser(

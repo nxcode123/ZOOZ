@@ -191,6 +191,8 @@ fun GuiViewerScreen(
                         autoShowKeyboardOnTap = false,
                         trackpadSensitivity = guiConfig.trackpadSensitivity,
                         naturalScroll = guiConfig.naturalScroll,
+                        desktopProfileMode = guiConfig.desktopProfileMode,
+                        gamePointerCapture = guiConfig.gamePointerCapture,
                         onRequestKeyboard = {},
                         onNativeBridgeReady = { _, _ -> },
                         modifier = Modifier.fillMaxSize()

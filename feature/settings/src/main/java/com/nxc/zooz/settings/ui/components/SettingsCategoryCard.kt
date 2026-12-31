@@ -39,7 +39,7 @@ fun SettingsCategoryCard(
         colors = CardDefaults.cardColors(
             containerColor = Color(0xFF141A24)
         ),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f))
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
     ) {
         Row(
             modifier = Modifier

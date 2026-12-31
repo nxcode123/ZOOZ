@@ -1,5 +1,25 @@
 use super::model::TokenSpan;
 
+fn get_keywords(lang_id: &str) -> &'static [&'static str] {
+    match lang_id {
+        "rust" => &[
+            "fn", "let", "mut", "pub", "struct", "enum", "impl", "trait", "match", "if", "else", "for", "while", "loop", "return", "use", "mod", "crate", "as", "ref", "self", "Self", "where", "async", "await", "dyn", "const", "static", "unsafe"
+        ],
+        "kotlin" => &[
+            "fun", "val", "var", "class", "object", "interface", "package", "import", "if", "else", "when", "for", "while", "return", "true", "false", "null", "is", "as", "in", "by", "lazy", "companion", "constructor", "init", "override", "private", "public", "protected", "internal", "abstract", "open", "sealed", "data", "enum", "annotation", "tailrec", "suspend", "flow"
+        ],
+        "java" => &[
+            "public", "private", "protected", "class", "interface", "enum", "extends", "implements", "static", "final", "void", "int", "boolean", "String", "if", "else", "switch", "case", "for", "while", "return", "new", "this", "super", "try", "catch", "finally", "throws", "import", "package"
+        ],
+        "python" => &[
+            "def", "class", "import", "from", "if", "elif", "else", "for", "while", "return", "True", "False", "None", "and", "or", "not", "in", "is", "try", "except", "finally", "with", "as", "lambda", "yield", "global", "nonlocal", "pass", "break", "continue"
+        ],
+        _ => &[
+            "fn", "let", "mut", "pub", "struct", "class", "def", "if", "else", "for", "while", "return", "import", "package", "var", "val"
+        ],
+    }
+}
+
 pub fn tokenize_line(line_str: &str, lang_id: &str) -> Vec<TokenSpan> {
     let mut tokens = Vec::new();
     let chars: Vec<char> = line_str.chars().collect();
@@ -8,13 +28,7 @@ pub fn tokenize_line(line_str: &str, lang_id: &str) -> Vec<TokenSpan> {
         return tokens;
     }
 
-    let keywords = match lang_id {
-        "rust" => vec!["fn", "let", "mut", "pub", "struct", "enum", "impl", "trait", "match", "if", "else", "for", "while", "loop", "return", "use", "mod", "crate", "as", "ref", "self", "Self", "where", "async", "await", "dyn", "const", "static", "unsafe"],
-        "kotlin" => vec!["fun", "val", "var", "class", "object", "interface", "package", "import", "if", "else", "when", "for", "while", "return", "true", "false", "null", "is", "as", "in", "by", "lazy", "companion", "constructor", "init", "override", "private", "public", "protected", "internal", "abstract", "open", "sealed", "data", "enum", "annotation", "tailrec", "suspend", "flow"],
-        "java" => vec!["public", "private", "protected", "class", "interface", "enum", "extends", "implements", "static", "final", "void", "int", "boolean", "String", "if", "else", "switch", "case", "for", "while", "return", "new", "this", "super", "try", "catch", "finally", "throws", "import", "package"],
-        "python" => vec!["def", "class", "import", "from", "if", "elif", "else", "for", "while", "return", "True", "False", "None", "and", "or", "not", "in", "is", "try", "except", "finally", "with", "as", "lambda", "yield", "global", "nonlocal", "pass", "break", "continue"],
-        _ => vec!["fn", "let", "mut", "pub", "struct", "class", "def", "if", "else", "for", "while", "return", "import", "package", "var", "val"],
-    };
+    let keywords = get_keywords(lang_id);
 
     let mut i = 0;
     while i < len {

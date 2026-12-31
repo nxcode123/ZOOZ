@@ -251,17 +251,19 @@ impl TerminalGrid {
         };
 
         for _ in 0..count {
-            if !is_alt && top == 0 && top < screen.len() {
-                let removed_row = screen[top].clone();
-                if self.scrollback_history.len() >= MAX_SCROLLBACK {
-                    self.scrollback_history.pop_front();
-                }
-                self.scrollback_history.push_back(removed_row);
-            }
-
             if top <= bottom && bottom < screen.len() {
+                if !is_alt && top == 0 {
+                    let removed_row = screen[top].clone();
+                    if self.scrollback_history.len() >= MAX_SCROLLBACK {
+                        self.scrollback_history.pop_front();
+                    }
+                    self.scrollback_history.push_back(removed_row);
+                }
                 screen[top..=bottom].rotate_left(1);
-                screen[bottom] = vec![Cell::default(); cols];
+                screen[bottom].fill(Cell::default());
+                if screen[bottom].len() < cols {
+                    screen[bottom].resize(cols, Cell::default());
+                }
             }
         }
     }
@@ -282,7 +284,10 @@ impl TerminalGrid {
         for _ in 0..count {
             if top <= bottom && bottom < screen.len() {
                 screen[top..=bottom].rotate_right(1);
-                screen[top] = vec![Cell::default(); cols];
+                screen[top].fill(Cell::default());
+                if screen[top].len() < cols {
+                    screen[top].resize(cols, Cell::default());
+                }
             }
         }
     }
@@ -348,14 +353,20 @@ impl TerminalGrid {
                 }
                 for y in (cy + 1)..rows {
                     if y < screen.len() {
-                        screen[y] = vec![Cell::default(); cols];
+                        screen[y].fill(Cell::default());
+                        if screen[y].len() < cols {
+                            screen[y].resize(cols, Cell::default());
+                        }
                     }
                 }
             }
             1 => {
                 for y in 0..cy {
                     if y < screen.len() {
-                        screen[y] = vec![Cell::default(); cols];
+                        screen[y].fill(Cell::default());
+                        if screen[y].len() < cols {
+                            screen[y].resize(cols, Cell::default());
+                        }
                     }
                 }
                 for x in 0..=cx {
@@ -367,7 +378,10 @@ impl TerminalGrid {
             2 => {
                 for y in 0..rows {
                     if y < screen.len() {
-                        screen[y] = vec![Cell::default(); cols];
+                        screen[y].fill(Cell::default());
+                        if screen[y].len() < cols {
+                            screen[y].resize(cols, Cell::default());
+                        }
                     }
                 }
             }
@@ -404,7 +418,10 @@ impl TerminalGrid {
                 }
             }
             2 => {
-                screen[cy] = vec![Cell::default(); cols];
+                screen[cy].fill(Cell::default());
+                if screen[cy].len() < cols {
+                    screen[cy].resize(cols, Cell::default());
+                }
             }
             _ => {}
         }

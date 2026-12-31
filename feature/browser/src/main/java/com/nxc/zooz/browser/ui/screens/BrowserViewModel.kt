@@ -36,14 +36,16 @@ private const val MAX_LOGS = 500
 
 class BrowserViewModel(
     application: Application,
-    private val rootfsRepository: RootfsRepository? = null
+    private val rootfsRepository: RootfsRepository? = null,
+    val browserTabManager: com.nxc.zooz.browser.manager.BrowserTabManager = com.nxc.zooz.browser.manager.BrowserTabManager(application.applicationContext)
 ) : AndroidViewModel(application) {
 
     private val prefs = application.getSharedPreferences("zooz_browser_prefs", Context.MODE_PRIVATE)
 
     private val _uiState = MutableStateFlow(
         BrowserUiState(
-            showDevPortBar = prefs.getBoolean("show_dev_port_bar", true)
+            showDevPortBar = prefs.getBoolean("show_dev_port_bar", true),
+            isPlayInBackground = prefs.getBoolean("is_play_in_background", true)
         )
     )
     val uiState: StateFlow<BrowserUiState> = _uiState.asStateFlow()
@@ -453,16 +455,27 @@ class BrowserViewModel(
         }
     }
 
+    fun togglePlayInBackground() {
+        val newValue = !_uiState.value.isPlayInBackground
+        prefs.edit().putBoolean("is_play_in_background", newValue).apply()
+        _uiState.update { it.copy(isPlayInBackground = newValue) }
+        if (!newValue) {
+            com.nxc.zooz.browser.engine.BrowserMediaService.stopService(getApplication())
+        }
+    }
+
     companion object {
         fun factory(
             application: Application,
-            rootfsRepository: RootfsRepository
+            rootfsRepository: RootfsRepository,
+            browserTabManager: com.nxc.zooz.browser.manager.BrowserTabManager
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return BrowserViewModel(
                     application = application,
-                    rootfsRepository = rootfsRepository
+                    rootfsRepository = rootfsRepository,
+                    browserTabManager = browserTabManager
                 ) as T
             }
         }

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.core.content.edit
 import com.nxc.zooz.gui.domain.model.CursorDpiPreset
 import com.nxc.zooz.gui.domain.model.DesktopOrientation
+import com.nxc.zooz.gui.domain.model.DesktopProfileMode
 import com.nxc.zooz.gui.domain.model.GuiContainerConfig
 import com.nxc.zooz.gui.domain.model.GuiDisplayMode
 import com.nxc.zooz.gui.domain.model.GuiResolution
@@ -34,6 +35,11 @@ class GuiConfigStore(context: Context) {
 
         val naturalScroll = prefs.getBoolean("natural_scroll_$containerId", true)
 
+        val profileName = prefs.getString("desktop_profile_mode_$containerId", DesktopProfileMode.STANDARD.name) ?: DesktopProfileMode.STANDARD.name
+        val desktopProfileMode = runCatching { DesktopProfileMode.valueOf(profileName) }.getOrDefault(DesktopProfileMode.STANDARD)
+
+        val gamePointerCapture = prefs.getBoolean("game_pointer_capture_$containerId", false)
+
         return GuiContainerConfig(
             containerId = containerId,
             resolution = resolution,
@@ -46,7 +52,9 @@ class GuiConfigStore(context: Context) {
             cursorDpi = cursorDpi,
             desktopOrientation = desktopOrientation,
             naturalScroll = naturalScroll,
-            trackpadSensitivity = cursorDpi.multiplier
+            trackpadSensitivity = cursorDpi.multiplier,
+            desktopProfileMode = desktopProfileMode,
+            gamePointerCapture = gamePointerCapture
         )
     }
 
@@ -63,6 +71,8 @@ class GuiConfigStore(context: Context) {
             putFloat("trackpad_sens_${config.containerId}", config.cursorDpi.multiplier)
             putString("desktop_orientation_${config.containerId}", config.desktopOrientation.name)
             putBoolean("natural_scroll_${config.containerId}", config.naturalScroll)
+            putString("desktop_profile_mode_${config.containerId}", config.desktopProfileMode.name)
+            putBoolean("game_pointer_capture_${config.containerId}", config.gamePointerCapture)
         }
     }
 }

@@ -184,6 +184,18 @@ impl VncManager {
         Err("Client ID not found".to_string())
     }
 
+    pub fn copy_framebuffer_if_dirty_with_rect(
+        client_id: i64,
+        dest: &mut [u8],
+    ) -> Result<Option<(u32, u32, u32, u32)>, String> {
+        if let Ok(map) = sessions().read() {
+            if let Some(session) = map.get(&client_id) {
+                return Ok(session.framebuffer.copy_dirty_rect_rgba(dest));
+            }
+        }
+        Err("Client ID not found".to_string())
+    }
+
     pub fn send_pointer_event(client_id: i64, x: i32, y: i32, button_mask: i32) {
         if let Ok(map) = sessions().read() {
             if let Some(session) = map.get(&client_id) {
@@ -239,7 +251,11 @@ async fn run_vnc_loop(
         }
     };
 
-    stream.set_nodelay(true).ok();
+    if let Err(e) = stream.set_nodelay(true) {
+        log_vnc_err(&format!("Failed to set TCP_NODELAY: {}", e));
+    } else {
+        log_vnc("TCP_NODELAY enabled for VNC socket");
+    }
 
     // 1. ProtocolVersion handshake
     let mut ver_buf = [0u8; 12];
@@ -507,6 +523,7 @@ async fn run_vnc_loop(
 
     // 8. Event Loop with periodic refresh fallback (every 100ms)
     let mut interval = tokio::time::interval(std::time::Duration::from_millis(100));
+    let mut raw_buffer: Vec<u8> = Vec::with_capacity(1280 * 720 * 4);
 
     loop {
         tokio::select! {
@@ -581,40 +598,42 @@ async fn run_vnc_loop(
                             match enc {
                                 0 => { // RawImage
                                     let pixel_bytes = (rw as usize) * (rh as usize) * 4;
-                                    let mut raw_data = vec![0u8; pixel_bytes];
-                                    stream.read_exact(&mut raw_data).await.map_err(|e| e.to_string())?;
+                                    if raw_buffer.len() < pixel_bytes {
+                                        raw_buffer.resize(pixel_bytes, 0);
+                                    }
+                                    let tile_slice = &mut raw_buffer[..pixel_bytes];
+                                    stream.read_exact(tile_slice).await.map_err(|e| e.to_string())?;
 
                                     for i in (3..pixel_bytes).step_by(4) {
-                                        raw_data[i] = 255;
+                                        tile_slice[i] = 255;
                                     }
 
-                                    framebuffer.update_rect(rx, ry, rw, rh, &raw_data);
-                                    framebuffer.set_dirty();
+                                    framebuffer.update_rect(rx, ry, rw, rh, tile_slice);
                                 }
                                 1 => { // CopyRect
                                     let src_x = stream.read_u16().await.map_err(|e| e.to_string())? as u32;
                                     let src_y = stream.read_u16().await.map_err(|e| e.to_string())? as u32;
                                     framebuffer.copy_rect(src_x, src_y, rx, ry, rw, rh);
-                                    framebuffer.set_dirty();
                                 }
                                 -223 | 0x574D5669 => { // DesktopSize pseudo-encoding (SetResolution)
                                     new_resolution = Some((rw, rh));
                                 }
                                 _ => {
                                     let pixel_bytes = (rw as usize) * (rh as usize) * 4;
-                                    let mut dummy = vec![0u8; pixel_bytes.min(65536)];
+                                    let chunk_size = pixel_bytes.min(65536);
+                                    if raw_buffer.len() < chunk_size {
+                                        raw_buffer.resize(chunk_size, 0);
+                                    }
                                     let mut remaining = pixel_bytes;
                                     while remaining > 0 {
-                                        let chunk = remaining.min(dummy.len());
-                                        stream.read_exact(&mut dummy[..chunk]).await.map_err(|e| e.to_string())?;
+                                        let chunk = remaining.min(chunk_size);
+                                        stream.read_exact(&mut raw_buffer[..chunk]).await.map_err(|e| e.to_string())?;
                                         remaining -= chunk;
                                     }
                                     framebuffer.set_dirty();
                                 }
                             }
                         }
-
-                        framebuffer.set_dirty();
 
                         if let Some((w, h)) = new_resolution {
                             framebuffer.resize(w, h);

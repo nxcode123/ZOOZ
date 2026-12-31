@@ -37,6 +37,12 @@ class NativeVncBridge {
         return nativeCopyFramebufferIfDirty(clientId, targetBuffer)
     }
 
+    fun copyFramebufferIfDirtyWithRect(clientId: Long, targetBuffer: ByteBuffer, outRect: IntArray): Boolean {
+        if (clientId <= 0 || outRect.size < 4) return false
+        NativeBridgeLoader.ensureLoaded()
+        return nativeCopyFramebufferIfDirtyWithRect(clientId, targetBuffer, outRect)
+    }
+
     fun sendPointerEvent(clientId: Long, x: Int, y: Int, buttonMask: Int) {
         if (clientId <= 0) return
         NativeBridgeLoader.ensureLoaded()
@@ -62,6 +68,8 @@ class NativeVncBridge {
     external fun nativeGetResolution(clientId: Long): Long
 
     external fun nativeCopyFramebufferIfDirty(clientId: Long, targetBuffer: ByteBuffer): Boolean
+
+    external fun nativeCopyFramebufferIfDirtyWithRect(clientId: Long, targetBuffer: ByteBuffer, outRect: IntArray): Boolean
 
     external fun nativeSendPointerEvent(clientId: Long, x: Int, y: Int, buttonMask: Int)
 

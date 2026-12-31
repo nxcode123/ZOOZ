@@ -74,6 +74,9 @@ impl EditorDocument {
             new_text: delta.old_text,
         };
         self.redo_stack.push(redo_delta);
+        if self.redo_stack.len() > self.max_history {
+            self.redo_stack.remove(0);
+        }
         self.dirty = true;
 
         let new_end_char = start_char + old_text_str.chars().count();
@@ -97,6 +100,9 @@ impl EditorDocument {
             new_text: delta.new_text,
         };
         self.undo_stack.push(undo_delta);
+        if self.undo_stack.len() > self.max_history {
+            self.undo_stack.remove(0);
+        }
         self.dirty = true;
 
         let new_end_char = start_char + new_text_str.chars().count();

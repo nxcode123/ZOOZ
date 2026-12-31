@@ -22,6 +22,7 @@ import com.nxc.zooz.gui.data.settings.GuiConfigStore
 import com.nxc.zooz.terminal.data.repository.TerminalSessionRepositoryImpl
 import com.nxc.zooz.terminal.domain.repository.TerminalSessionRepository
 import com.nxc.zooz.terminal.domain.usecase.ManageTerminalSessionUseCase
+import com.nxc.zooz.browser.manager.BrowserTabManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 
@@ -41,6 +42,10 @@ class AppContainer(private val context: Context) {
 
     val preferencesStore: ProotPreferencesStore by lazy {
         ProotPreferencesStore(context, paths)
+    }
+
+    val browserTabManager: BrowserTabManager by lazy {
+        BrowserTabManager(context.applicationContext)
     }
 
     val configRepository: ConfigRepository

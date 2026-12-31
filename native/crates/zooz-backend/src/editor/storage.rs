@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{BufReader, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 use super::buffer::EditorDocument;
 use super::model::LineEnding;
@@ -51,7 +51,8 @@ pub fn save_file_atomic(path_str: &str, doc: &EditorDocument) -> Result<(), Stri
     let temp_name = format!(".{}.tmp", path.file_name().unwrap_or_default().to_string_lossy());
     let temp_path = parent.join(temp_name);
 
-    let mut tmp_file = File::create(&temp_path).map_err(|e| format!("Failed to create temp file: {}", e))?;
+    let tmp_file = File::create(&temp_path).map_err(|e| format!("Failed to create temp file: {}", e))?;
+    let mut writer = BufWriter::new(tmp_file);
 
     if let Ok(metadata) = std::fs::metadata(path) {
         #[cfg(unix)]
@@ -72,9 +73,11 @@ pub fn save_file_atomic(path_str: &str, doc: &EditorDocument) -> Result<(), Stri
         if i == len_lines.saturating_sub(1) && trimmed.is_empty() && len_lines > 1 {
             break;
         }
-        write!(tmp_file, "{}{}", trimmed, ending_str).map_err(|e| format!("Failed to write: {}", e))?;
+        writer.write_all(format!("{}{}", trimmed, ending_str).as_bytes()).map_err(|e| format!("Failed to write: {}", e))?;
     }
 
+    writer.flush().map_err(|e| format!("Failed to flush writer: {}", e))?;
+    let tmp_file = writer.into_inner().map_err(|e| format!("Failed to unwrap writer: {}", e))?;
     tmp_file.sync_all().map_err(|e| format!("Failed to sync temp file: {}", e))?;
     drop(tmp_file);
 

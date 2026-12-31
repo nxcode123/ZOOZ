@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Terminal
 import androidx.compose.material3.*
@@ -50,6 +51,8 @@ fun BrowserMenuSheet(
     onToggleDesktopMode: () -> Unit,
     showDevPortBar: Boolean,
     onToggleDevPortBar: () -> Unit,
+    isPlayInBackground: Boolean,
+    onTogglePlayInBackground: () -> Unit,
     onOpenExternal: () -> Unit,
     onBack: () -> Unit,
     onClearBrowsingData: () -> Unit,
@@ -174,6 +177,14 @@ fun BrowserMenuSheet(
                         color = Color(0xFF818CF8),
                         checked = showDevPortBar,
                         onCheckedChange = { onToggleDevPortBar() }
+                    )
+                    HorizontalDivider(color = Color.White.copy(alpha = 0.06f), thickness = 1.dp)
+                    MenuToggleRow(
+                        icon = Icons.Rounded.PlayArrow,
+                        label = "Putar di Latar Belakang",
+                        color = Color(0xFFF59E0B),
+                        checked = isPlayInBackground,
+                        onCheckedChange = { onTogglePlayInBackground() }
                     )
                 }
             }

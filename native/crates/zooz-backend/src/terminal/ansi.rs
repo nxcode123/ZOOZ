@@ -34,12 +34,17 @@ impl<'a> Perform for AnsiHandler<'a> {
         _ignore: bool,
         action: char,
     ) {
-        let mut param_list: Vec<i64> = Vec::new();
+        let mut param_buf = [0i64; 32];
+        let mut count = 0;
         for param in params {
             for val in param {
-                param_list.push(*val as i64);
+                if count < 32 {
+                    param_buf[count] = *val as i64;
+                    count += 1;
+                }
             }
         }
+        let param_list = &param_buf[..count];
 
         let first_param = |default_val: i64| -> i64 {
             if let Some(&val) = param_list.first() {
@@ -178,7 +183,7 @@ impl<'a> Perform for AnsiHandler<'a> {
             'h' => {
                 // Set Mode
                 if is_private {
-                    for &p in &param_list {
+                    for &p in param_list {
                         match p {
                             25 => self.grid.is_cursor_visible = true,
                             47 | 1049 => self.grid.use_alternate_screen(true),
@@ -190,7 +195,7 @@ impl<'a> Perform for AnsiHandler<'a> {
             'l' => {
                 // Reset Mode
                 if is_private {
-                    for &p in &param_list {
+                    for &p in param_list {
                         match p {
                             25 => self.grid.is_cursor_visible = false,
                             47 | 1049 => self.grid.use_alternate_screen(false),

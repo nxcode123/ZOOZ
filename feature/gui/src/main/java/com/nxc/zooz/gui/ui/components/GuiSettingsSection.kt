@@ -1,6 +1,8 @@
 package com.nxc.zooz.gui.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -13,15 +15,21 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.nxc.zooz.core.theme.ZoozBrandFont
 import com.nxc.zooz.gui.data.settings.GuiConfigStore
 import com.nxc.zooz.gui.domain.model.CursorDpiPreset
 import com.nxc.zooz.gui.domain.model.DesktopOrientation
+import com.nxc.zooz.gui.domain.model.DesktopProfileMode
 import com.nxc.zooz.gui.domain.model.GuiResolution
+import com.nxc.zooz.gui.domain.model.checkGaming3dCompatibility
+import java.io.File
 import java.util.Locale
 
 @Composable
@@ -31,6 +39,16 @@ fun GuiSettingsSection(
     modifier: Modifier = Modifier
 ) {
     var config by remember(containerId) { mutableStateOf(configStore.loadConfig(containerId)) }
+    val context = LocalContext.current
+    val rootfsDir = remember(containerId) {
+        containerId.let { cid ->
+            val f = File(context.filesDir, "containers/$cid/rootfs")
+            if (f.exists()) f else File(context.filesDir, "rootfs_$cid")
+        }
+    }
+    val gaming3dCompat = remember(rootfsDir) {
+        checkGaming3dCompatibility(rootfsDir)
+    }
 
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -50,6 +68,163 @@ fun GuiSettingsSection(
                 color = Color(0xFF22D3EE),
                 modifier = Modifier.padding(top = 8.dp)
             )
+
+            // Mode Desktop Section
+            Text(
+                text = "Mode Desktop",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White
+            )
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                DesktopProfileMode.entries.forEach { mode ->
+                    val isSelected = config.desktopProfileMode == mode
+                    val isCompatible = if (mode == DesktopProfileMode.GAMING_3D) gaming3dCompat.isCompatible else true
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (isSelected) mode.color.copy(alpha = 0.15f)
+                                else Color.White.copy(alpha = 0.04f)
+                            )
+                            .border(
+                                BorderStroke(
+                                    1.dp,
+                                    if (isSelected) mode.color.copy(alpha = 0.6f)
+                                    else Color.White.copy(alpha = 0.08f)
+                                ),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable(enabled = isCompatible) {
+                                config = config.copy(desktopProfileMode = mode)
+                                configStore.saveConfig(config)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        ) {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = ZoozBrandFont,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (!isCompatible) Color.Gray else if (isSelected) mode.color else Color(0xFFC5CEE0)
+                                )
+                            )
+                            if (mode.badge != null) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(mode.color.copy(alpha = 0.2f))
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = mode.badge,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = mode.color
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (config.desktopProfileMode == DesktopProfileMode.GAMING_3D) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = if (gaming3dCompat.isCompatible)
+                            "Segera hadir: VirGL / Turnip+Zink & Box64+Wine untuk container ARM64 glibc."
+                        else
+                            gaming3dCompat.message,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (gaming3dCompat.isCompatible) Color(0xFF818CF8) else Color(0xFFEF4444)
+                        )
+                    )
+                    Text(
+                        text = "• Mendukung: Ubuntu, Debian, Kali, Arch, Fedora, Rocky Linux (khusus HP arm64-v8a).",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 10.sp,
+                            color = Color(0xFF10B981).copy(alpha = 0.85f)
+                        )
+                    )
+                    Text(
+                        text = "• Tidak mendukung: Alpine Linux (musl) dan perangkat 32-bit (armeabi-v7a).",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 10.sp,
+                            color = Color(0xFF8B98A9)
+                        )
+                    )
+                }
+            } else {
+                val summaryText = when (config.desktopProfileMode) {
+                    DesktopProfileMode.STANDARD -> "Hemat daya & adaptif (60 FPS aktif / 20 FPS idle)."
+                    DesktopProfileMode.GAME_2D -> "Lock 60 FPS konstan untuk game 2D/retro & emulator ringan."
+                    else -> ""
+                }
+                Text(
+                    text = summaryText,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.sp,
+                        color = Color(0xFF8B98A9)
+                    )
+                )
+            }
+
+            if (config.desktopProfileMode == DesktopProfileMode.GAME_2D) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            text = "Kunci Kursor Mouse Eksternal (FPS)",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = ZoozBrandFont,
+                                fontWeight = FontWeight.Medium,
+                                color = Color.White
+                            )
+                        )
+                        Text(
+                            text = "Pointer Capture untuk game 2D/FPS (Esc untuk keluar)",
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                color = Color(0xFF8B98A9)
+                            )
+                        )
+                    }
+                    Switch(
+                        checked = config.gamePointerCapture,
+                        onCheckedChange = { checked ->
+                            config = config.copy(gamePointerCapture = checked)
+                            configStore.saveConfig(config)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color(0xFF10B981),
+                            checkedTrackColor = Color(0xFF10B981).copy(alpha = 0.3f)
+                        )
+                    )
+                }
+            }
+
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
 
             // 1. Mode Resolusi Tampilan
             Text(text = "Mode Resolusi Tampilan", style = MaterialTheme.typography.bodyMedium, color = Color.White)

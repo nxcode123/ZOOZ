@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -36,6 +37,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -640,32 +642,28 @@ fun EditorScreen(
                                     .fillMaxWidth()
                                     .imePadding()
                                     .navigationBarsPadding()
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Surface(
-                                        onClick = { showGoToLineDialog = true },
-                                        modifier = Modifier.height(22.dp),
-                                        shape = RoundedCornerShape(4.dp),
-                                        color = Color(0xFF21262D)
+                                    Box(
+                                        modifier = Modifier
+                                            .height(22.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(Color(0xFF21262D))
+                                            .clickable(onClick = { showGoToLineDialog = true })
+                                            .padding(horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxHeight()
-                                                .padding(horizontal = 6.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "Ln $currentLine, Col $currentCol",
-                                                color = Color(0xFF8B949E),
-                                                fontSize = 10.sp,
-                                                maxLines = 1
-                                            )
-                                        }
+                                        Text(
+                                            text = "Ln $currentLine, Col $currentCol",
+                                            color = Color(0xFF8B949E),
+                                            fontSize = 10.sp,
+                                            maxLines = 1
+                                        )
                                     }
 
                                     val ext = uiState.activeTab?.fileName?.substringAfterLast('.', "")?.uppercase()?.ifBlank { "TXT" } ?: "TXT"
@@ -689,70 +687,67 @@ fun EditorScreen(
 
                                 Spacer(modifier = Modifier.weight(1f))
 
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    val isTabActive = uiState.activeTab != null
-                                    StatusBarIconButton(
-                                        icon = Icons.Rounded.PlayArrow,
-                                        contentDescription = "Run in Terminal",
-                                        accent = Color(0xFF10B981),
-                                        enabled = isTabActive,
-                                        onClick = { viewModel.runActiveFileInTerminal(context) }
-                                    )
-                                    StatusBarIconButton(
-                                        icon = Icons.Rounded.Terminal,
-                                        contentDescription = "Buka Terminal",
-                                        accent = Color(0xFF2DD4BF),
-                                        enabled = true,
-                                        onClick = { onOpenTerminal() }
-                                    )
-                                    StatusBarIconButton(
-                                        icon = Icons.Rounded.Language,
-                                        contentDescription = "Browser View",
-                                        accent = Color(0xFF818CF8),
-                                        enabled = true,
-                                        onClick = { onOpenBrowser() }
-                                    )
-                                    StatusBarIconButton(
-                                        icon = Icons.Rounded.FindReplace,
-                                        contentDescription = "Find & Replace",
-                                        accent = Color(0xFF22D3EE),
-                                        enabled = isTabActive,
-                                        onClick = {
-                                            val bufferId = uiState.activeTab?.bufferId ?: -1L
-                                            if (bufferId >= 0) {
-                                                showFindBar = true
-                                            }
-                                        }
-                                    )
-                                    StatusBarIconButton(
-                                        icon = Icons.Rounded.Tune,
-                                        contentDescription = "Pengaturan Editor",
-                                        accent = Color(0xFFCBD5E1),
-                                        enabled = true,
-                                        onClick = { onOpenEditorSettings() }
-                                    )
-                                    StatusBarIconButton(
-                                        icon = Icons.Outlined.Palette,
-                                        contentDescription = "Kustomisasi Editor",
-                                        accent = Color(0xFF22D3EE),
-                                        enabled = true,
-                                        onClick = { showCustomizationSheet = true }
-                                    )
-                                    Surface(
-                                        onClick = {
-                                            EditorSettingsStore.getInstance(context).update { it.copy(wordWrap = !it.wordWrap) }
-                                        },
-                                        modifier = Modifier.height(22.dp),
-                                        shape = RoundedCornerShape(4.dp),
-                                        color = if (editorSettings.wordWrap) Color(0xFF238636) else Color(0xFF21262D)
+                                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        val isTabActive = uiState.activeTab != null
+                                        StatusBarIconButton(
+                                            icon = Icons.Rounded.PlayArrow,
+                                            contentDescription = "Run in Terminal",
+                                            accent = Color(0xFF10B981),
+                                            enabled = isTabActive,
+                                            onClick = { viewModel.runActiveFileInTerminal(context) }
+                                        )
+                                        StatusBarIconButton(
+                                            icon = Icons.Rounded.Terminal,
+                                            contentDescription = "Buka Terminal",
+                                            accent = Color(0xFF2DD4BF),
+                                            enabled = true,
+                                            onClick = { onOpenTerminal() }
+                                        )
+                                        StatusBarIconButton(
+                                            icon = Icons.Rounded.Language,
+                                            contentDescription = "Browser View",
+                                            accent = Color(0xFF818CF8),
+                                            enabled = true,
+                                            onClick = { onOpenBrowser() }
+                                        )
+                                        StatusBarIconButton(
+                                            icon = Icons.Rounded.FindReplace,
+                                            contentDescription = "Find & Replace",
+                                            accent = Color(0xFF22D3EE),
+                                            enabled = isTabActive,
+                                            onClick = {
+                                                val bufferId = uiState.activeTab?.bufferId ?: -1L
+                                                if (bufferId >= 0) {
+                                                    showFindBar = true
+                                                }
+                                            }
+                                        )
+                                        StatusBarIconButton(
+                                            icon = Icons.Rounded.Tune,
+                                            contentDescription = "Pengaturan Editor",
+                                            accent = Color(0xFFCBD5E1),
+                                            enabled = true,
+                                            onClick = { onOpenEditorSettings() }
+                                        )
+                                        StatusBarIconButton(
+                                            icon = Icons.Outlined.Palette,
+                                            contentDescription = "Kustomisasi Editor",
+                                            accent = Color(0xFF22D3EE),
+                                            enabled = true,
+                                            onClick = { showCustomizationSheet = true }
+                                        )
                                         Box(
                                             modifier = Modifier
-                                                .fillMaxHeight()
+                                                .height(22.dp)
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(if (editorSettings.wordWrap) Color(0xFF238636) else Color(0xFF21262D))
+                                                .clickable(onClick = {
+                                                    EditorSettingsStore.getInstance(context).update { it.copy(wordWrap = !it.wordWrap) }
+                                                })
                                                 .padding(horizontal = 6.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -783,27 +778,21 @@ private fun StatusBarIconButton(
     enabled: Boolean = true,
     onClick: () -> Unit
 ) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.height(22.dp),
-        shape = RoundedCornerShape(4.dp),
-        color = accent.copy(alpha = if (enabled) 0.10f else 0.05f),
-        border = BorderStroke(1.dp, accent.copy(alpha = if (enabled) 0.25f else 0.10f))
+    Box(
+        modifier = Modifier
+            .size(22.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(accent.copy(alpha = if (enabled) 0.10f else 0.05f))
+            .border(1.dp, accent.copy(alpha = if (enabled) 0.25f else 0.10f), RoundedCornerShape(4.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 5.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (enabled) accent else accent.copy(alpha = 0.4f),
-                modifier = Modifier.size(13.dp)
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = if (enabled) accent else accent.copy(alpha = 0.4f),
+            modifier = Modifier.size(13.dp)
+        )
     }
 }
 

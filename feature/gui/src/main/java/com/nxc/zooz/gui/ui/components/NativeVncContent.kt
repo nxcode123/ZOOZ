@@ -29,6 +29,7 @@ import com.nxc.zooz.core.components.ZoozErrorBanner
 import com.nxc.zooz.core.logging.ZoozLogger
 import com.nxc.zooz.data.nativebridge.NativeVncBridge
 import com.nxc.zooz.gui.data.input.X11KeySymMapper
+import com.nxc.zooz.gui.domain.model.DesktopProfileMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -49,6 +50,8 @@ fun NativeVncContent(
     autoShowKeyboardOnTap: Boolean = false,
     trackpadSensitivity: Float = 1.2f,
     naturalScroll: Boolean = true,
+    desktopProfileMode: DesktopProfileMode = DesktopProfileMode.STANDARD,
+    gamePointerCapture: Boolean = false,
     onRequestKeyboard: () -> Unit = {},
     onNativeBridgeReady: ((NativeVncBridge, Long) -> Unit)? = null
 ) {
@@ -62,6 +65,7 @@ fun NativeVncContent(
     var fbHeight by remember { mutableIntStateOf(720) }
     var renderedBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var frameVersion by remember { mutableLongStateOf(0L) }
+    var lastActivityTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     // Zoom & Pan state
     var zoomScale by remember { mutableFloatStateOf(1f) }
@@ -202,6 +206,7 @@ fun NativeVncContent(
                                     withContext(Dispatchers.Main) {
                                         bmp.copyPixelsFromBuffer(buf)
                                         frameVersion++
+                                        lastActivityTimeMs = System.currentTimeMillis()
                                     }
                                 }
                             }
@@ -211,7 +216,9 @@ fun NativeVncContent(
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     ZoozLogger.e("NativeVncContent", "Exception in VNC frame loop: ${e.message}", e)
                 }
-                delay(16L) // ~60 FPS
+                val idleTime = System.currentTimeMillis() - lastActivityTimeMs
+                val delayTime = if (desktopProfileMode == DesktopProfileMode.GAME_2D) 16L else if (idleTime < 500L) 16L else 48L
+                delay(delayTime)
             }
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -290,6 +297,7 @@ fun NativeVncContent(
                         },
                         update = { vncView ->
                             vncView.pointerIcon = nullPointerIcon
+                            vncView.setGamePointerCapture(gamePointerCapture)
                             vncView.updateState(
                                 clientId = clientId,
                                 bridge = nativeBridge,
@@ -335,6 +343,50 @@ class VncDesktopView(context: Context) : View(context) {
     private var onRequestKeyboard: () -> Unit = {}
     private var onZoomChange: (Float) -> Unit = {}
     private var onPanChange: (Float, Float) -> Unit = { _, _ -> }
+
+    private var gamePointerCaptureState: Boolean = false
+
+    fun setGamePointerCapture(capture: Boolean) {
+        this.gamePointerCaptureState = capture
+        if (!capture && hasPointerCapture()) {
+            try { releasePointerCapture() } catch (_: Exception) {}
+        } else if (capture && hasFocus() && hasWindowFocus()) {
+            try { requestPointerCapture() } catch (_: Exception) {}
+        }
+    }
+
+    override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: android.graphics.Rect?) {
+        super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+        if (gamePointerCaptureState) {
+            if (gainFocus) {
+                try { requestPointerCapture() } catch (_: Exception) {}
+            } else {
+                if (hasPointerCapture()) {
+                    try { releasePointerCapture() } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (gamePointerCaptureState) {
+            if (hasWindowFocus && hasFocus()) {
+                try { requestPointerCapture() } catch (_: Exception) {}
+            } else {
+                if (hasPointerCapture()) {
+                    try { releasePointerCapture() } catch (_: Exception) {}
+                }
+            }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        if (hasPointerCapture()) {
+            try { releasePointerCapture() } catch (_: Exception) {}
+        }
+    }
 
     private val viewConfiguration = ViewConfiguration.get(context)
     private val touchSlop = viewConfiguration.scaledTouchSlop.toFloat()

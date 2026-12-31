@@ -171,9 +171,21 @@ fun HomeScreen(
     containerToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { containerToDelete = null },
-            title = { Text("Hapus Kontainer?") },
+            containerColor = Color(0xFF141A24),
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    "Hapus Kontainer?",
+                    fontFamily = ZoozBrandFont,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            },
             text = {
-                Text("Seluruh data rootfs untuk \"${target.name}\" akan dihapus permanen dan sesi yang aktif akan dihentikan.")
+                Text(
+                    "Seluruh data rootfs untuk \"${target.name}\" akan dihapus permanen dan sesi yang aktif akan dihentikan.",
+                    color = Color(0xFFCBD5E1)
+                )
             },
             confirmButton = {
                 TextButton(
@@ -182,15 +194,15 @@ fun HomeScreen(
                         containerToDelete = null
                     },
                     colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error
+                        contentColor = Color(0xFFF43F5E)
                     )
                 ) {
-                    Text("Hapus")
+                    Text("Hapus", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { containerToDelete = null }) {
-                    Text("Batal")
+                    Text("Batal", color = Color(0xFF94A3B8))
                 }
             }
         )
@@ -199,9 +211,21 @@ fun HomeScreen(
     containerToCleanCache?.let { target ->
         AlertDialog(
             onDismissRequest = { containerToCleanCache = null },
-            title = { Text("Bersihkan Cache Kontainer?") },
+            containerColor = Color(0xFF141A24),
+            shape = RoundedCornerShape(16.dp),
+            title = {
+                Text(
+                    "Bersihkan Cache Kontainer?",
+                    fontFamily = ZoozBrandFont,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
+            },
             text = {
-                Text("Cache aman (paket apt terunduh, cache .cache home/root, dan file tmp lama) sekitar ${target.reclaimableCacheLabel.ifBlank { "beberapa MB" }} akan dibersihkan dari \"${target.name}\".")
+                Text(
+                    "Cache aman (paket apt terunduh, cache .cache home/root, dan file tmp lama) sekitar ${target.reclaimableCacheLabel.ifBlank { "beberapa MB" }} akan dibersihkan dari \"${target.name}\".",
+                    color = Color(0xFFCBD5E1)
+                )
             },
             confirmButton = {
                 TextButton(
@@ -213,14 +237,17 @@ fun HomeScreen(
                                 snackbarHostState.showSnackbar("Berhasil membersihkan $freed cache disk.")
                             }
                         }
-                    }
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = Color(0xFF22D3EE)
+                    )
                 ) {
-                    Text("Bersihkan")
+                    Text("Bersihkan", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { containerToCleanCache = null }) {
-                    Text("Batal")
+                    Text("Batal", color = Color(0xFF94A3B8))
                 }
             }
         )
@@ -597,7 +624,9 @@ private fun ProotContainerCard(
                         ) {
                             StatusBadge(
                                 terminalCount = container.terminalCount,
-                                isGuiActive = container.isGuiActive
+                                isGuiActive = container.isGuiActive,
+                                isSessionRunning = container.isSessionRunning,
+                                isDesktopRunning = container.isDesktopRunning
                             )
 
                             Row(
@@ -851,7 +880,7 @@ private fun ProotContainerCard(
                     }
 
                     // Tombol Aksi Utama (Terminal & Desktop)
-                    val anyRunning = container.terminalCount > 0 || container.isGuiActive
+                    val anyRunning = container.terminalCount > 0 || container.isGuiActive || container.isSessionRunning || container.isDesktopRunning
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -968,21 +997,23 @@ private fun QuickActionButton(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.size(34.dp),
-        shape = RoundedCornerShape(8.dp),
-        color = accentColor.copy(alpha = 0.12f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f))
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = if (enabled) accentColor else accentColor.copy(alpha = 0.4f),
-                modifier = Modifier.size(18.dp)
-            )
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+        Surface(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = modifier.size(34.dp),
+            shape = RoundedCornerShape(8.dp),
+            color = accentColor.copy(alpha = 0.12f),
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.4f))
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = if (enabled) accentColor else accentColor.copy(alpha = 0.4f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -995,20 +1026,22 @@ private fun ActionIconButton(
     accentColor: Color,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.size(32.dp),
-        shape = RoundedCornerShape(8.dp),
-        color = accentColor.copy(alpha = 0.08f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f))
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = accentColor,
-                modifier = Modifier.size(16.dp)
-            )
+    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier.size(32.dp),
+            shape = RoundedCornerShape(8.dp),
+            color = accentColor.copy(alpha = 0.08f),
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f))
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = accentColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
     }
 }
@@ -1054,13 +1087,17 @@ private fun EmptyContainerState(
 @Composable
 private fun StatusBadge(
     terminalCount: Int,
-    isGuiActive: Boolean
+    isGuiActive: Boolean,
+    isSessionRunning: Boolean = false,
+    isDesktopRunning: Boolean = false
 ) {
-    val isRunning = terminalCount > 0 || isGuiActive
+    val isRunning = terminalCount > 0 || isGuiActive || isSessionRunning || isDesktopRunning
+    val isGui = isGuiActive || isDesktopRunning
     val badgeText = when {
-        terminalCount > 0 && isGuiActive -> "Aktif ($terminalCount) • GUI"
+        terminalCount > 0 && isGui -> "Aktif ($terminalCount) • GUI"
         terminalCount > 0 -> "Aktif ($terminalCount)"
-        isGuiActive -> "Aktif GUI"
+        isGui -> "Aktif GUI"
+        isSessionRunning -> "Aktif"
         else -> "Siap"
     }
     val dotColor = if (isRunning) Color(0xFF10B981) else Color(0xFF10B981).copy(alpha = 0.7f)

@@ -74,11 +74,7 @@ class HomeViewModel(
 
         viewModelScope.launch(dispatchers.io) {
             rootfsRepository.observeContainers().collect { containers ->
-                val infoMap = mutableMapOf<String, ContainerStorageInfo>()
-                containers.forEach { container ->
-                    val info = rootfsRepository.getContainerStorageInfo(container.id)
-                    infoMap[container.id] = info
-                }
+                val infoMap = containers.associateBy({ it.id }, { rootfsRepository.getContainerStorageInfo(it.id) })
                 containerStorageInfos.value = infoMap
             }
         }
@@ -103,14 +99,20 @@ class HomeViewModel(
         }
     }
 
-    val uiState: StateFlow<HomeUiState> = combine(
-        rootfsRepository.observeContainers(),
+    private val runtimeState = combine(
         manageSession.sessions,
         guiServerManager.state,
+        ContainerSessionRegistry.statuses
+    ) { sessions, guiState, runtimeStatuses ->
+        Triple(sessions, guiState, runtimeStatuses)
+    }
+
+    val uiState: StateFlow<HomeUiState> = combine(
+        rootfsRepository.observeContainers(),
+        runtimeState,
         containerStorageInfos,
         updateState
-    ) { containers, sessions, guiState, storageInfos, updateInfo ->
-        val runtimeStatuses = ContainerSessionRegistry.statuses.value
+    ) { containers, (sessions, guiState, runtimeStatuses), storageInfos, updateInfo ->
         val containerUis = containers.map { container ->
             val runtimeStatus = runtimeStatuses[container.id] ?: com.nxc.zooz.container.ContainerRuntimeStatus()
             val terminalCount = runtimeStatus.terminalCount

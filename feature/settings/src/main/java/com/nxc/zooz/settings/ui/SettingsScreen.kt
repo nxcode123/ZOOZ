@@ -170,7 +170,7 @@ fun SettingsScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = Color(0xFF090E17),
+        containerColor = Color(0xFF0B0F17),
         topBar = {
             Column {
                 TopAppBar(
@@ -200,7 +200,7 @@ fun SettingsScreen(
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color(0xFF090E17),
+                        containerColor = Color(0xFF0B0F17),
                         titleContentColor = Color.White
                     )
                 )
@@ -306,7 +306,6 @@ fun SettingsScreen(
                                 )
                             }
                             SettingsCategory.DESKTOP_VNC -> {
-                                SettingsSectionHeader(title = "Konfigurasi Desktop")
                                 guiSettingsContent()
                             }
                             SettingsCategory.STORAGE_BACKUP -> {

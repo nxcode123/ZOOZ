@@ -49,6 +49,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.nxc.zooz.browser.engine.BrowserDownloadHandler
+import com.nxc.zooz.browser.engine.BrowserMediaService
 import com.nxc.zooz.browser.engine.ZoozBlobDownloadBridge
 import com.nxc.zooz.browser.engine.ZoozWebChromeClient
 import com.nxc.zooz.browser.engine.ZoozWebViewClient
@@ -95,22 +96,37 @@ fun BrowserScreen(
     val isAdblockEnabled by adblockManager.isEnabled.collectAsState()
     val blockedCount by adblockManager.blockedCount.collectAsState()
 
-    val tabManager = remember(context) { BrowserTabManager(context) }
+    val tabManager = viewModel.browserTabManager
+    val uiState by viewModel.uiState.collectAsState()
+    val activeTab = uiState.activeTab
+    val latestActiveTab by rememberUpdatedState(activeTab)
+    val activeWebView = tabManager.getWebView(activeTab.id)
 
-    DisposableEffect(tabManager) {
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, uiState.isPlayInBackground, activeTab.id) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP) {
+                if (uiState.isPlayInBackground) {
+                    BrowserTabManager.checkMediaPlaying(activeWebView) { isPlaying ->
+                        tabManager.setTabMediaPlaying(activeTab.id, isPlaying)
+                        if (isPlaying) {
+                            BrowserMediaService.startService(context, activeTab.title, activeTab.url)
+                        }
+                    }
+                }
+            } else if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                BrowserMediaService.stopService(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
-            tabManager.releaseAll()
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
     LaunchedEffect(initialUrl) {
         viewModel.initUrl(initialUrl)
     }
-
-    val uiState by viewModel.uiState.collectAsState()
-    val activeTab = uiState.activeTab
-    val latestActiveTab by rememberUpdatedState(activeTab)
-    val activeWebView = tabManager.getWebView(activeTab.id)
 
     DisposableEffect(activeTab.isIncognito) {
         val window = context.findActivity()?.window
@@ -766,6 +782,8 @@ fun BrowserScreen(
             },
             showDevPortBar = uiState.showDevPortBar,
             onToggleDevPortBar = { viewModel.toggleDevPortBar() },
+            isPlayInBackground = uiState.isPlayInBackground,
+            onTogglePlayInBackground = { viewModel.togglePlayInBackground() },
             onOpenExternal = {
                 BrowserUrlHelper.openExternal(context, Uri.parse(activeTab.url))
             },

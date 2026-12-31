@@ -80,6 +80,54 @@ pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativeVncBridge_nativ
 }
 
 #[no_mangle]
+pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativeVncBridge_nativeCopyFramebufferIfDirtyWithRect(
+    mut env: JNIEnv,
+    _instance: JObject,
+    client_id: jlong,
+    target_buffer: JObject,
+    out_rect: JObject,
+) -> jboolean {
+    if target_buffer.is_null() || out_rect.is_null() {
+        return 0; // false
+    }
+
+    let j_int_array: jni::objects::JIntArray = out_rect.into();
+    let array_len = match env.get_array_length(&j_int_array) {
+        Ok(len) => len,
+        Err(_) => return 0,
+    };
+    if array_len < 4 {
+        return 0;
+    }
+
+    let target_byte_buf: jni::objects::JByteBuffer = target_buffer.into();
+    let ptr = match env.get_direct_buffer_address(&target_byte_buf) {
+        Ok(p) => p,
+        Err(_) => return 0,
+    };
+
+    let capacity = match env.get_direct_buffer_capacity(&target_byte_buf) {
+        Ok(cap) => cap,
+        Err(_) => return 0,
+    };
+
+    let slice = unsafe { std::slice::from_raw_parts_mut(ptr, capacity) };
+
+    match VncManager::copy_framebuffer_if_dirty_with_rect(client_id, slice) {
+        Ok(Some((x, y, w, h))) => {
+            let rect_buf = [x as jint, y as jint, w as jint, h as jint];
+            if env.set_int_array_region(&j_int_array, 0, &rect_buf).is_ok() {
+                1 // true
+            } else {
+                0 // false
+            }
+        }
+        Ok(None) => 0,
+        Err(_) => 0,
+    }
+}
+
+#[no_mangle]
 pub extern "system" fn Java_com_nxc_zooz_data_nativebridge_NativeVncBridge_nativeSendPointerEvent(
     _env: JNIEnv,
     _instance: JObject,

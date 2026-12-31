@@ -160,53 +160,83 @@ where
             map.insert(session_id.clone(), session);
         }
 
-        // Start non-blocking PTY reader loop with 60FPS throttling
+        // Start non-blocking PTY reader loop with 60FPS throttling and timeout flush
         let s_id_read = session_id.clone();
         let is_running_read = is_running.clone();
         let grid_read = grid.clone();
         let on_viewport_cb = on_viewport.clone();
         thread::spawn(move || {
             use std::time::{Duration, Instant};
+            use nix::poll::{poll, PollFd, PollFlags};
 
             let mut file = unsafe { File::from_raw_fd(master_fd) };
-            let mut buffer = [0u8; 4096];
+            let mut buffer = [0u8; 8192];
             let mut vte_parser = vte::Parser::new();
             let mut last_emit = Instant::now();
-            let min_emit_interval = Duration::from_millis(16); // Cap JNI calls to ~60 FPS
+            let min_emit_interval = Duration::from_millis(16);
+            let mut has_dirty = false;
 
             while is_running_read.load(Ordering::Relaxed) {
-                match file.read(&mut buffer) {
-                    Ok(n) if n > 0 => {
-                        let mut g = grid_read.lock().unwrap();
-                        let mut ansi_handler = AnsiHandler::new(&mut g);
-                        for byte in &buffer[..n] {
-                            vte_parser.advance(&mut ansi_handler, *byte);
-                        }
+                let mut fds = [PollFd::new(&file, PollFlags::POLLIN)];
+                let poll_res = poll(&mut fds, 16);
 
-                        if last_emit.elapsed() >= min_emit_interval {
+                match poll_res {
+                    Ok(n) if n > 0 => {
+                        let revents = fds[0].revents().unwrap_or(PollFlags::empty());
+                        if revents.contains(PollFlags::POLLIN) {
+                            match file.read(&mut buffer) {
+                                Ok(bytes_read) if bytes_read > 0 => {
+                                    let mut g = grid_read.lock().unwrap();
+                                    let mut ansi_handler = AnsiHandler::new(&mut g);
+                                    for byte in &buffer[..bytes_read] {
+                                        vte_parser.advance(&mut ansi_handler, *byte);
+                                    }
+                                    drop(g);
+                                    has_dirty = true;
+
+                                    if last_emit.elapsed() >= min_emit_interval {
+                                        let g = grid_read.lock().unwrap();
+                                        let snapshot = g.export_viewport_snapshot();
+                                        drop(g);
+                                        if let Ok(json) = serde_json::to_string(&snapshot) {
+                                            on_viewport_cb(s_id_read.clone(), json);
+                                        }
+                                        last_emit = Instant::now();
+                                        has_dirty = false;
+                                    }
+                                }
+                                _ => break,
+                            }
+                        } else if revents.intersects(PollFlags::POLLHUP | PollFlags::POLLERR) {
+                            break;
+                        }
+                    }
+                    Ok(_) => {
+                        if has_dirty && last_emit.elapsed() >= min_emit_interval {
+                            let g = grid_read.lock().unwrap();
                             let snapshot = g.export_viewport_snapshot();
                             drop(g);
                             if let Ok(json) = serde_json::to_string(&snapshot) {
                                 on_viewport_cb(s_id_read.clone(), json);
                             }
                             last_emit = Instant::now();
-                        } else {
-                            drop(g);
+                            has_dirty = false;
                         }
                     }
-                    _ => {
-                        // Emit final state on EOF/exit
-                        let g = grid_read.lock().unwrap();
-                        let snapshot = g.export_viewport_snapshot();
-                        drop(g);
-                        if let Ok(json) = serde_json::to_string(&snapshot) {
-                            on_viewport_cb(s_id_read.clone(), json);
-                        }
-                        break;
-                    }
+                    Err(nix::errno::Errno::EINTR) => continue,
+                    Err(_) => break,
                 }
             }
-            // Prevent File drop from closing master_fd if closed elsewhere
+
+            if has_dirty {
+                let g = grid_read.lock().unwrap();
+                let snapshot = g.export_viewport_snapshot();
+                drop(g);
+                if let Ok(json) = serde_json::to_string(&snapshot) {
+                    on_viewport_cb(s_id_read.clone(), json);
+                }
+            }
+
             std::mem::forget(file);
         });
 

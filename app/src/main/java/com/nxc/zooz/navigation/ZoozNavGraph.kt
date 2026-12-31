@@ -437,7 +437,8 @@ fun ZoozNavGraph(
             val factory = remember(app) {
                 BrowserViewModel.factory(
                     application = app,
-                    rootfsRepository = app.rootfsRepository
+                    rootfsRepository = app.rootfsRepository,
+                    browserTabManager = app.browserTabManager
                 )
             }
             val viewModel: BrowserViewModel = viewModel(factory = factory)

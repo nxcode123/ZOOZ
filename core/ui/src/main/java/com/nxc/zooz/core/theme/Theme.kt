@@ -20,17 +20,17 @@ private val DarkColorScheme = darkColorScheme(
     tertiaryContainer      = ZoozTertiaryContainerDark,
     onTertiaryContainer    = ZoozOnTertiaryContainerDark,
 
-    background             = ZoozBackgroundDark,
+    background             = ZoozBackground,
     onBackground           = ZoozOnSurfaceDark,
 
-    surface                = ZoozSurfaceDark,
+    surface                = ZoozSurface,
     onSurface              = ZoozOnSurfaceDark,
-    surfaceVariant         = ZoozSurfaceVariantDark,
+    surfaceVariant         = ZoozSurface,
     onSurfaceVariant       = ZoozOnSurfaceVariantDark,
 
-    surfaceContainer       = ZoozSurfaceContainerDark,
-    surfaceContainerHigh   = ZoozSurfaceContainerDark,
-    surfaceContainerHighest= ZoozSurfaceContainerDark,
+    surfaceContainer       = ZoozSurface,
+    surfaceContainerHigh   = ZoozSurfaceElevated,
+    surfaceContainerHighest= ZoozSurfaceHighlight,
 
     outline                = ZoozOutlineDark,
     outlineVariant         = ZoozOutlineVariantDark,
@@ -48,3 +48,4 @@ fun ZoozTheme(content: @Composable () -> Unit) {
         content     = content
     )
 }
+

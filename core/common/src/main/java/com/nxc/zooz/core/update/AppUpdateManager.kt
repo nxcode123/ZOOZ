@@ -10,7 +10,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 
-const val GITHUB_REPO_URL = "https://github.com/nxcode123/ZOOZProject"
+const val GITHUB_REPO_URL = "https://github.com/nxcode123/ZOOZ"
 
 data class AppUpdateInfo(
     val remoteVersion: String,

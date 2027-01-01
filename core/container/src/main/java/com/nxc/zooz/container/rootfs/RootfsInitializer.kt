@@ -104,6 +104,7 @@ class RootfsInitializer {
 
             // Pastikan kompatibilitas APT & PRoot (machine-id, policy-rc.d, apt.conf.d hook)
             ensureProotAptCompatibility(rootfsDir)
+            ensureBasicTerminalCommands(rootfsDir)
 
             // Tulis /etc/resolv.conf (Hapus symlink jika ada agar tidak mengarah ke stub resolver systemd yang mati di PRoot)
             val resolvConf = File(rootfsDir, "etc/resolv.conf")
@@ -363,12 +364,62 @@ class RootfsInitializer {
                     prootAptConf.setReadable(true, false)
                 }
             }
+
+            ensureBasicTerminalCommands(rootfsDir)
+        }
+    }
+
+    fun ensureBasicTerminalCommands(rootfsDir: File) {
+        if (!rootfsDir.exists() || !rootfsDir.isDirectory) return
+        runCatching {
+            val localBinDir = File(rootfsDir, "usr/local/bin")
+            if (!localBinDir.exists()) {
+                localBinDir.mkdirs()
+            }
+            localBinDir.setReadable(true, false)
+            localBinDir.setExecutable(true, false)
+
+            val clearFile = File(localBinDir, "clear")
+            val clearContent = "#!/bin/sh\n" +
+                "if [ -x /usr/bin/clear ]; then\n" +
+                "    exec /usr/bin/clear \"$@\"\n" +
+                "fi\n" +
+                "if [ -x /bin/clear ]; then\n" +
+                "    exec /bin/clear \"$@\"\n" +
+                "fi\n" +
+                "printf '\\033[2J\\033[3J\\033[H'\n"
+
+            if (!clearFile.exists() || clearFile.readText() != clearContent) {
+                clearFile.writeText(clearContent)
+                clearFile.setReadable(true, false)
+                clearFile.setExecutable(true, false)
+            }
+
+            val resetFile = File(localBinDir, "reset")
+            val resetContent = "#!/bin/sh\n" +
+                "if [ -x /usr/bin/reset ]; then\n" +
+                "    exec /usr/bin/reset \"$@\"\n" +
+                "fi\n" +
+                "if [ -x /bin/reset ]; then\n" +
+                "    exec /bin/reset \"$@\"\n" +
+                "fi\n" +
+                "printf '\\033c'\n"
+
+            if (!resetFile.exists() || resetFile.readText() != resetContent) {
+                resetFile.writeText(resetContent)
+                resetFile.setReadable(true, false)
+                resetFile.setExecutable(true, false)
+            }
         }
     }
 
     companion object {
         fun ensureProotAptCompatibility(rootfsDir: File) {
             RootfsInitializer().ensureProotAptCompatibility(rootfsDir)
+        }
+
+        fun ensureBasicTerminalCommands(rootfsDir: File) {
+            RootfsInitializer().ensureBasicTerminalCommands(rootfsDir)
         }
     }
 }

@@ -48,6 +48,7 @@ class ProotCommandBuilder(
         userConfig: UserAccountConfig,
         forceDisableSeccomp: Boolean = false
     ): Array<String> {
+        val envList = mutableListOf<String>()
         if (ZoozNativeBridge.isNativeReady) {
             val configJson = createConfigJson(prootConfig, userConfig, paths.rootfsDir, forceDisableSeccomp, null)
             val jsonResult = ZoozNativeBridge.buildProotLaunchConfig(configJson)
@@ -55,16 +56,32 @@ class ProotCommandBuilder(
                 val root = JSONObject(jsonResult)
                 val envArray = root.optJSONArray("environment")
                 if (envArray != null) {
-                    val list = mutableListOf<String>()
                     for (i in 0 until envArray.length()) {
-                        list.add(envArray.getString(i))
+                        envList.add(envArray.getString(i))
                     }
-                    return list.toTypedArray()
                 }
             }
         }
 
-        return fallbackBuildEnvironment(prootConfig, userConfig, forceDisableSeccomp)
+        if (envList.isEmpty()) {
+            envList.addAll(fallbackBuildEnvironment(prootConfig, userConfig, forceDisableSeccomp))
+        }
+
+        if (envList.none { it.startsWith("TERM=") }) {
+            envList.add("TERM=xterm-256color")
+        }
+
+        val pathIdx = envList.indexOfFirst { it.startsWith("PATH=") }
+        if (pathIdx >= 0) {
+            val currentPath = envList[pathIdx].substringAfter("PATH=")
+            if (!currentPath.split(":").contains("/usr/local/bin")) {
+                envList[pathIdx] = "PATH=/usr/local/bin:$currentPath"
+            }
+        } else {
+            envList.add("PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
+        }
+
+        return envList.toTypedArray()
     }
 
     private fun createConfigJson(
@@ -298,6 +315,7 @@ class ProotCommandBuilder(
         if (!rootfsDir.exists() || !rootfsDir.isDirectory) return
 
         RootfsInitializer.ensureProotAptCompatibility(rootfsDir)
+        RootfsInitializer.ensureBasicTerminalCommands(rootfsDir)
 
         val binaryDirs = listOf("bin", "sbin", "usr/bin", "usr/sbin", "usr/local/bin", "usr/local/sbin")
         val linkerDirs = listOf(

@@ -2,7 +2,7 @@
 
 Lingkungan distribusi Linux terisolasi (PRoot) di Android tanpa akses root — dibangun dengan Kotlin, Jetpack Compose, dan engine native Rust.
 
-[![Version](https://img.shields.io/badge/version-v0.11.5-blue.svg)](https://github.com/nxcode123/ZOOZProject/releases/latest)
+[![Version](https://img.shields.io/badge/version-v1.0.0-blue.svg)](https://github.com/nxcode123/ZOOZProject/releases/latest)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20%28API%2026–35%29-brightgreen.svg)](https://developer.android.com)
 [![Architecture](https://img.shields.io/badge/Arch-arm64--v8a%20%7C%20armeabi--v7a-orange.svg)](https://github.com/nxcode123/ZOOZProject)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)

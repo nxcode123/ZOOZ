@@ -2,12 +2,10 @@
 
 Lingkungan distribusi Linux terisolasi (PRoot) di Android tanpa akses root — dibangun dengan Kotlin, Jetpack Compose, dan engine native Rust.
 
-[![Version](https://img.shields.io/badge/version-v1.0.0-blue.svg)](https://github.com/nxcode123/ZOOZProject/releases/latest)
-[![Android](https://img.shields.io/badge/Android-8.0%2B%20%28API%2026–35%29-brightgreen.svg)](https://developer.android.com)
-[![Architecture](https://img.shields.io/badge/Arch-arm64--v8a%20%7C%20armeabi--v7a-orange.svg)](https://github.com/nxcode123/ZOOZProject)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-
----
+[[https://img.shields.io/badge/version-v1.0.0-blue.svg]](https://github.com/nxcode123/ZOOZProject/releases/latest)
+[[https://img.shields.io/badge/Android-8.0%2B%20%28API%2026–35%29-brightgreen.svg]](https://developer.android.com)
+[[https://img.shields.io/badge/Arch-arm64--v8a%20%7C%20armeabi--v7a-orange.svg]](https://github.com/nxcode123/ZOOZProject)
+[[https://img.shields.io/badge/License-GPLv3-blue.svg]](LICENSE)
 
 ## 📥 Unduhan
 
@@ -16,8 +14,6 @@ Dapatkan APK resmi ZOOZ melalui tautan di bawah ini:
 - **NXC Store**: [https://nxc-store.vercel.app](https://nxc-store.vercel.app)
 
 > **Catatan Penting**: Selalu unduh aplikasi dari rilis resmi di atas untuk memastikan keamanan dan integritas biner native yang dikompilasi.
-
----
 
 ## 🚀 Fitur Utama
 
@@ -46,7 +42,13 @@ Dapatkan APK resmi ZOOZ melalui tautan di bawah ini:
    - Dilengkapi pemblokir iklan berbasis engine Rust `adblock-rust` dengan filter EasyList.
    - DevTools native terintegrasi, manajemen unduhan via Foreground Service, serta kemampuan pemutaran media di latar belakang.
 
----
+## 📱 Tangkapan Layar (Screenshots)
+
+<p align="center">
+  <img width="260" alt="ZOOZ Screenshot 1" src="https://github.com/user-attachments/assets/4959ac4b-5e52-45db-9bf1-9b8473f289f5" />
+  <img width="260" alt="ZOOZ Screenshot 2" src="https://github.com/user-attachments/assets/183ed21b-6c00-4c60-9a76-360acd467f33" />
+  <img width="260" alt="ZOOZ Screenshot 3" src="https://github.com/user-attachments/assets/09ca12e1-3d05-4f63-8f90-90cc21a54b28" />
+</p>
 
 ## 📱 Tangkapan Layar (Screenshots)
 
@@ -63,8 +65,6 @@ Dapatkan APK resmi ZOOZ melalui tautan di bawah ini:
 - **Multi-Module Clean Architecture**: Berbasis Feature-based Modularization (`:app`, `:core:common`, `:core:container`, `:core:nativebridge`, `:core:testing`, `:core:ui`, `:feature:browser`, `:feature:editor`, `:feature:gui`, `:feature:home`, `:feature:settings`, `:feature:terminal`, `:feature:wizard`).
 - **UI Framework**: Kotlin + Jetpack Compose Material 3 dengan palet warna *Dark Slate Glass* (`#0B0F17` / `#141A24`) dan performa optimal tanpa efek *blur* berat.
 - **Native Backend**: Pustaka Rust (`native/crates/zooz-backend`) yang dikompilasi khusus untuk arsitektur `arm64-v8a` dan `armeabi-v7a` dengan *16 KB ELF page alignment*.
-
----
 
 ## 🛠️ Cara Build dari Source
 

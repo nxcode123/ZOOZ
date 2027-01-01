@@ -45,3 +45,10 @@
     native <methods>;
 }
 
+# Keep rootfs archive extractors (commons-compress & xz) safe under R8 minify
+-keep class org.apache.commons.compress.archivers.** { *; }
+-keep class org.apache.commons.compress.compressors.** { *; }
+-keep class org.tukaani.xz.** { *; }
+-dontwarn org.apache.commons.compress.**
+
+

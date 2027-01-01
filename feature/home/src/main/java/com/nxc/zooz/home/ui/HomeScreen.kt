@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -49,8 +51,11 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -561,9 +566,25 @@ private fun ProotContainerCard(
                                 )
                                 val statusStr = if (isRunning) "Aktif" else "Siap"
                                 Text(
-                                    text = "$statusStr • ${container.storageSizeLabel}",
+                                    text = buildAnnotatedString {
+                                        withStyle(
+                                            SpanStyle(
+                                                color = if (isRunning) Color(0xFF10B981) else Color(0xFF8B98A9),
+                                                fontWeight = if (isRunning) FontWeight.Medium else FontWeight.Normal
+                                            )
+                                        ) {
+                                            append(statusStr)
+                                        }
+                                        withStyle(
+                                            SpanStyle(
+                                                color = Color(0xFF8B98A9),
+                                                fontWeight = FontWeight.Normal
+                                            )
+                                        ) {
+                                            append(" • ${container.storageSizeLabel}")
+                                        }
+                                    },
                                     fontSize = 12.sp,
-                                    color = Color(0xFF8B98A9),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -584,11 +605,30 @@ private fun ProotContainerCard(
 
                 // Kanan
                 if (!isExpanded && isAccordionActive) {
-                    // Mode Ringkas: Tombol Cepat Terminal (34.dp), Desktop (34.dp), ExpandMore icon
+                    // Mode Ringkas: Tombol Stop (jika anyRunning), Terminal, Desktop, ExpandMore icon
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val isRunning = container.isSessionRunning || container.isDesktopRunning || container.terminalCount > 0 || container.isGuiActive
+                        if (isRunning) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFFF43F5E).copy(alpha = 0.14f))
+                                    .border(1.dp, Color(0xFFF43F5E).copy(alpha = 0.45f), RoundedCornerShape(8.dp))
+                                    .clickable(onClick = onStopSession),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stop,
+                                    contentDescription = "Stop",
+                                    tint = Color(0xFFF43F5E),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
                         QuickActionButton(
                             onClick = onOpenTerminal,
                             enabled = container.rootfsReady,

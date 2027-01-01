@@ -1,6 +1,8 @@
 package com.nxc.zooz.home.ui
 
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -21,6 +23,8 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -89,6 +93,18 @@ private val openSourceLibraries = listOf(
         license = "Apache-2.0",
         url = "https://developer.android.com/jetpack",
         summary = "Toolkit UI modern deklaratif dan perpustakaan infrastruktur komponen Android."
+    ),
+    OpenSourceLib(
+        name = "Apache Commons Compress",
+        license = "Apache-2.0",
+        url = "https://commons.apache.org/proper/commons-compress/",
+        summary = "Pustaka Java untuk pembacaan dan ekstraksi arsip tar/gzip pada importer rootfs."
+    ),
+    OpenSourceLib(
+        name = "XZ for Java (Tukaani)",
+        license = "Public Domain",
+        url = "https://tukaani.org/xz/java.html",
+        summary = "Dekompresi aliran data .xz/.tar.xz pada importer rootfs Android."
     )
 )
 
@@ -130,6 +146,7 @@ fun AboutScreen(
     var isRulesExpanded by remember { mutableStateOf(false) }
     var isLicensesExpanded by remember { mutableStateOf(false) }
     var isProotDistributionExpanded by remember { mutableStateOf(false) }
+    var isExtensionsExpanded by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -218,7 +235,7 @@ fun AboutScreen(
                     // 4. Accordion 3: Lisensi Open Source & Atribusi
                     AccordionCard(
                         title = "Lisensi Open Source & Atribusi",
-                        subtitle = "7 pustaka & atribusi",
+                        subtitle = "9 pustaka & atribusi",
                         icon = Icons.Outlined.Code,
                         accentColor = Color(0xFF6366F1),
                         expanded = isLicensesExpanded,
@@ -244,6 +261,26 @@ fun AboutScreen(
                         ProotDistributionAccordionContent(
                             onOpenUrl = { url ->
                                 runCatching { uriHandler.openUri(url) }
+                            }
+                        )
+                    }
+
+                    // 6. Accordion 5: Ekstensi Code Editor (.vsix)
+                    AccordionCard(
+                        title = "Ekstensi Code Editor (.vsix)",
+                        subtitle = "2 sumber paket ekstensi & tema",
+                        icon = Icons.Rounded.Extension,
+                        accentColor = Color(0xFF22D3EE),
+                        expanded = isExtensionsExpanded,
+                        onToggle = { isExtensionsExpanded = !isExtensionsExpanded },
+                        iconBoxBackground = Color(0xFF22D3EE).copy(alpha = 0.12f),
+                        iconBoxBorder = Color.White.copy(alpha = 0.30f)
+                    ) {
+                        ExtensionsAccordionContent(
+                            onOpenUrl = { url ->
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }
                             }
                         )
                     }
@@ -365,6 +402,8 @@ private fun AccordionCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    iconBoxBackground: Color = accentColor.copy(alpha = 0.14f),
+    iconBoxBorder: Color = accentColor.copy(alpha = 0.5f),
     content: @Composable ColumnScope.() -> Unit
 ) {
     Card(
@@ -397,8 +436,8 @@ private fun AccordionCard(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .background(accentColor.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp))
-                        .border(1.dp, accentColor.copy(alpha = 0.5f), shape = RoundedCornerShape(10.dp)),
+                        .background(iconBoxBackground, shape = RoundedCornerShape(10.dp))
+                        .border(1.dp, iconBoxBorder, shape = RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
@@ -463,8 +502,8 @@ private fun FeaturesAccordionContent() {
         FeatureBullet("Lingkungan Linux PRoot tanpa akses root (instalasi, backup & restore arsip)")
         FeatureBullet("Terminal PTY berkinerja tinggi dengan multi-sesi & pencarian teks")
         FeatureBullet("Code Editor dengan syntax highlighting, file explorer & dukungan ekstensi")
-        FeatureBullet("Desktop VNC Native & Eksternal dengan dukungan audio")
-        FeatureBullet("Web Browser Multi-Tab dengan pemblokir iklan & mode samaran")
+        FeatureBullet("Desktop Linux Native: Touchpad gestur presisi, dukungan mouse/keyboard eksternal, mode Game 2D & audio PulseAudio.")
+        FeatureBullet("Web Browser Multi-Tab: Dilengkapi pemblokir iklan, DevTools, unduhan & putar media di latar belakang.")
     }
 }
 
@@ -638,87 +677,158 @@ private fun ProotDistributionAccordionContent(
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text(
-            text = "Image distribusi Linux (rootfs) disediakan melalui repositori Linux Containers. Infrastructure sponsored by Zabbly.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF8B98A9),
-            lineHeight = 18.sp
+        ProotDistributionItem(
+            title = "Linux Containers",
+            description = "Repositori resmi image distribusi Linux (rootfs) untuk membuat container PRoot di ZOOZ.",
+            url = "https://images.linuxcontainers.org/",
+            onOpenUrl = onOpenUrl
         )
+        ProotDistributionItem(
+            title = "Zabbly",
+            description = "Sponsor infrastruktur yang mendukung ketersediaan dan distribusi image Linux Containers.",
+            url = "https://zabbly.com/",
+            onOpenUrl = onOpenUrl
+        )
+    }
+}
 
+@Composable
+private fun ProotDistributionItem(
+    title: String,
+    description: String,
+    url: String,
+    onOpenUrl: (String) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF0D121B))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+            .clickable { onOpenUrl(url) }
+            .padding(12.dp)
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF0F141D))
-                .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            LinkRow(
-                title = "Image Distribusi (Linux Containers)",
-                url = "https://images.linuxcontainers.org/",
-                onOpenUrl = onOpenUrl
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFFE6EDF3)
             )
-            HorizontalDivider(
-                color = Color.White.copy(alpha = 0.06f),
-                thickness = 1.dp
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.sp,
+                color = Color(0xFF8B98A9)
             )
-            LinkRow(
-                title = "Infrastructure Sponsor (Zabbly)",
-                url = "https://zabbly.com/",
-                onOpenUrl = onOpenUrl
-            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = url,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    color = Color(0xFF22D3EE),
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = Color(0xFF22D3EE),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun LinkRow(
+private fun ExtensionsAccordionContent(
+    onOpenUrl: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        ExtensionItem(
+            title = "Open VSX Registry",
+            description = "Repositori open-source untuk ekstensi, tema, bahasa, dan snippet kompatibel VS Code (.vsix).",
+            url = "https://open-vsx.org/",
+            onOpenUrl = onOpenUrl
+        )
+        ExtensionItem(
+            title = "VSIX Download",
+            description = "Situs alternatif untuk mengunduh file paket .vsix secara langsung sebelum diimpor ke ZOOZ Editor.",
+            url = "https://vsixdownload.tech/",
+            onOpenUrl = onOpenUrl
+        )
+    }
+}
+
+@Composable
+private fun ExtensionItem(
     title: String,
+    description: String,
     url: String,
     onOpenUrl: (String) -> Unit
 ) {
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF0D121B))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
             .clickable { onOpenUrl(url) }
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(12.dp)
     ) {
         Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyMedium,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White
+                color = Color(0xFFE6EDF3)
             )
             Text(
-                text = url,
+                text = description,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF22D3EE)
+                fontSize = 11.sp,
+                color = Color(0xFF8B98A9)
             )
-        }
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Box(
-            modifier = Modifier
-                .size(28.dp)
-                .background(Color(0xFF22D3EE).copy(alpha = 0.12f), shape = RoundedCornerShape(6.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                contentDescription = null,
-                tint = Color(0xFF22D3EE),
-                modifier = Modifier.size(15.dp)
-            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = url,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 11.sp,
+                    color = Color(0xFF22D3EE),
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = null,
+                    tint = Color(0xFF22D3EE),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
         }
     }
 }

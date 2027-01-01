@@ -18,6 +18,7 @@ import com.nxc.zooz.editor.analysis.DocumentAnalyzer
 import com.nxc.zooz.editor.threading.EditorDispatchers
 import com.nxc.zooz.editor.bridge.RustEditorBridge
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class EditorViewModel(
     private val requestedContainerId: String?,
@@ -879,6 +881,42 @@ class EditorViewModel(
                 _effects.send(EditorUiEffect.ShowSnackbar("File ${activeTab.fileName} disimpan"))
             } catch (e: Exception) {
                 _effects.send(EditorUiEffect.ShowSnackbar("Gagal menyimpan file: ${e.message}"))
+            }
+        }
+    }
+
+    fun saveAllDirtyTabs(context: Context, onComplete: () -> Unit) {
+        viewModelScope.launch(dispatchers.io) {
+            val dirtyTabs = _uiState.value.tabs.filter { it.isDirty }
+            for (tab in dirtyTabs) {
+                try {
+                    if (tab.isSaf && tab.documentUriString != null) {
+                        val uri = Uri.parse(tab.documentUriString)
+                        val lineCount = try { RustEditorBridge.getLineCount(tab.bufferId) } catch (_: Throwable) { 0 }
+                        val lines = if (lineCount > 0) try { RustEditorBridge.getLines(tab.bufferId, 0, lineCount) } catch (_: Throwable) { emptyList() } else emptyList()
+                        val fullText = lines.joinToString("\n")
+                        context.contentResolver.openOutputStream(uri, "wt")?.use { stream ->
+                            stream.writer(Charsets.UTF_8).write(fullText)
+                        }
+                    } else {
+                        val saved = documentManager.save(tab.bufferId, tab.filePath)
+                        if (!saved) {
+                            val lineCount = try { RustEditorBridge.getLineCount(tab.bufferId) } catch (_: Throwable) { 0 }
+                            val lines = if (lineCount > 0) try { RustEditorBridge.getLines(tab.bufferId, 0, lineCount) } catch (_: Throwable) { emptyList() } else emptyList()
+                            val fullText = lines.joinToString("\n")
+                            File(tab.filePath).writeText(fullText, Charsets.UTF_8)
+                        }
+                    }
+                } catch (e: Exception) {
+                    e.printStackTrace()
+                }
+            }
+            _uiState.update { state ->
+                val updatedTabs = state.tabs.map { it.copy(isDirty = false) }
+                state.copy(tabs = updatedTabs)
+            }
+            withContext(dispatchers.main) {
+                onComplete()
             }
         }
     }

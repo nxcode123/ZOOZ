@@ -39,6 +39,8 @@ import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+private val bitmapLock = Any()
+
 @Suppress("UNUSED_PARAMETER")
 @Composable
 fun NativeVncContent(
@@ -64,8 +66,7 @@ fun NativeVncContent(
     var fbWidth by remember { mutableIntStateOf(1280) }
     var fbHeight by remember { mutableIntStateOf(720) }
     var renderedBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var frameVersion by remember { mutableLongStateOf(0L) }
-    var lastActivityTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var vncViewInstance by remember { mutableStateOf<VncDesktopView?>(null) }
 
     // Zoom & Pan state
     var zoomScale by remember { mutableFloatStateOf(1f) }
@@ -146,82 +147,154 @@ fun NativeVncContent(
     LaunchedEffect(clientId) {
         if (clientId <= 0L) return@LaunchedEffect
         if (!nativeBridge.isNativeReady) return@LaunchedEffect
-        var currentW = 0
-        var currentH = 0
-        var buffer: ByteBuffer? = null
-        var bitmap: Bitmap? = null
 
-        try {
-            while (isActive && clientId > 0L) {
-                try {
-                    val backendErr = withContext(Dispatchers.IO) {
-                        nativeBridge.getLastError(clientId)
-                    }
-                    if (backendErr != null) {
-                        ZoozLogger.e("NativeVncContent", "VNC backend error: $backendErr")
-                        withContext(Dispatchers.Main) {
-                            errorMessage = backendErr
-                            clientId = -1L
-                        }
-                        break
-                    }
+        withContext(Dispatchers.IO) {
+            var currentW = 0
+            var currentH = 0
+            var buffer: ByteBuffer? = null
+            var bitmap: Bitmap? = null
+            var patchBitmap: Bitmap? = null
+            var patchCanvas: AndroidCanvas? = null
+            val outRect = IntArray(4)
+            var lastResolutionCheckTime = 0L
+            var localLastActivityTime = System.currentTimeMillis()
 
-                    val res = withContext(Dispatchers.IO) {
-                        nativeBridge.getResolution(clientId)
-                    }
-                    if (res != null) {
-                        val w = res.first
-                        val h = res.second
-                        if (w > 0 && h > 0) {
-                            val requiredCapacity = w * h * 4
-                            if (w != currentW || h != currentH || buffer == null || buffer.capacity() < requiredCapacity) {
-                                currentW = w
-                                currentH = h
-                                val newBuffer = ByteBuffer.allocateDirect(requiredCapacity).apply {
-                                    order(ByteOrder.nativeOrder())
-                                }
-                                val newBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-                                buffer = newBuffer
-                                bitmap = newBitmap
-                                withContext(Dispatchers.Main) {
-                                    fbWidth = w
-                                    fbHeight = h
-                                    renderedBitmap = newBitmap
-                                    ZoozLogger.i("NativeVncContent", "VNC resolution received: ${w}x${h}, clientId=$clientId")
-                                }
+            try {
+                while (isActive && clientId > 0L) {
+                    try {
+                        val backendErr = nativeBridge.getLastError(clientId)
+                        if (backendErr != null) {
+                            ZoozLogger.e("NativeVncContent", "VNC backend error: $backendErr")
+                            withContext(Dispatchers.Main) {
+                                errorMessage = backendErr
+                                clientId = -1L
                             }
+                            break
+                        }
 
-                            val buf = buffer
-                            val bmp = bitmap
-                            if (buf != null && bmp != null) {
-                                val dirty = withContext(Dispatchers.IO) {
-                                    if (buf.capacity() >= requiredCapacity) {
-                                        nativeBridge.copyFramebufferIfDirty(clientId, buf)
-                                    } else {
-                                        false
+                        val now = System.currentTimeMillis()
+                        if (now - lastResolutionCheckTime >= 500L) {
+                            lastResolutionCheckTime = now
+                            val res = nativeBridge.getResolution(clientId)
+                            if (res != null) {
+                                val w = res.first
+                                val h = res.second
+                                if (w > 0 && h > 0 && (w != currentW || h != currentH || bitmap == null)) {
+                                    val requiredCapacity = w * h * 4
+                                    currentW = w
+                                    currentH = h
+                                    val newBuffer = ByteBuffer.allocateDirect(requiredCapacity).apply {
+                                        order(ByteOrder.nativeOrder())
                                     }
-                                }
-                                if (dirty) {
-                                    buf.rewind()
+                                    val newBitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                                    buffer = newBuffer
+                                    val oldBmp = bitmap
+                                    bitmap = newBitmap
+                                    patchCanvas = AndroidCanvas(newBitmap)
+
+                                    synchronized(bitmapLock) {
+                                        renderedBitmap = newBitmap
+                                    }
                                     withContext(Dispatchers.Main) {
-                                        bmp.copyPixelsFromBuffer(buf)
-                                        frameVersion++
-                                        lastActivityTimeMs = System.currentTimeMillis()
+                                        fbWidth = w
+                                        fbHeight = h
+                                        ZoozLogger.i("NativeVncContent", "VNC resolution received: ${w}x${h}, clientId=$clientId")
+                                    }
+
+                                    if (oldBmp != null) {
+                                        vncViewInstance?.post {
+                                            if (!oldBmp.isRecycled) {
+                                                oldBmp.recycle()
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
+
+                        val buf = buffer
+                        val bmp = bitmap
+                        val pCanvas = patchCanvas
+                        if (buf != null && bmp != null && pCanvas != null && currentW > 0 && currentH > 0) {
+                            val requiredCapacity = currentW * currentH * 4
+                            val dirty = if (buf.capacity() >= requiredCapacity) {
+                                nativeBridge.copyFramebufferIfDirtyWithRect(clientId, buf, outRect)
+                            } else {
+                                false
+                            }
+
+                            if (dirty) {
+                                buf.rewind()
+                                val rx = outRect[0]
+                                val ry = outRect[1]
+                                val rw = outRect[2]
+                                val rh = outRect[3]
+
+                                var handled = false
+                                try {
+                                    if (rx == 0 && ry == 0 && rw == currentW && rh == currentH) {
+                                        synchronized(bitmapLock) {
+                                            bmp.copyPixelsFromBuffer(buf)
+                                        }
+                                        handled = true
+                                    } else if (rw > 0 && rh > 0 && rx >= 0 && ry >= 0 && rx + rw <= currentW && ry + rh <= currentH && buf.capacity() >= rw * rh * 4) {
+                                        var pBmp = patchBitmap
+                                        if (pBmp == null || pBmp.width != rw || pBmp.height != rh) {
+                                            if (pBmp != null && !pBmp.isRecycled) {
+                                                pBmp.recycle()
+                                            }
+                                            pBmp = Bitmap.createBitmap(rw, rh, Bitmap.Config.ARGB_8888)
+                                            patchBitmap = pBmp
+                                        }
+                                        if (pBmp != null) {
+                                            buf.rewind()
+                                            pBmp.copyPixelsFromBuffer(buf)
+                                            synchronized(bitmapLock) {
+                                                pCanvas.drawBitmap(pBmp, rx.toFloat(), ry.toFloat(), null)
+                                            }
+                                            handled = true
+                                        }
+                                    }
+                                } catch (e: Exception) {
+                                    handled = false
+                                }
+
+                                if (!handled) {
+                                    buf.rewind()
+                                    try {
+                                        if (buf.capacity() >= requiredCapacity) {
+                                            val fallbackDirty = nativeBridge.copyFramebufferIfDirty(clientId, buf)
+                                            if (fallbackDirty) {
+                                                buf.rewind()
+                                                synchronized(bitmapLock) {
+                                                    bmp.copyPixelsFromBuffer(buf)
+                                                }
+                                            }
+                                        }
+                                    } catch (_: Exception) {}
+                                }
+
+                                localLastActivityTime = System.currentTimeMillis()
+                                vncViewInstance?.postInvalidateOnAnimation()
+                            }
+                        }
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        ZoozLogger.e("NativeVncContent", "Exception in VNC frame loop: ${e.message}", e)
                     }
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    ZoozLogger.e("NativeVncContent", "Exception in VNC frame loop: ${e.message}", e)
+
+                    val idleTime = System.currentTimeMillis() - localLastActivityTime
+                    val delayTime = if (desktopProfileMode == DesktopProfileMode.GAME_2D) 16L else if (idleTime < 500L) 16L else 48L
+                    delay(delayTime)
                 }
-                val idleTime = System.currentTimeMillis() - lastActivityTimeMs
-                val delayTime = if (desktopProfileMode == DesktopProfileMode.GAME_2D) 16L else if (idleTime < 500L) 16L else 48L
-                delay(delayTime)
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            } finally {
+                val pBmp = patchBitmap
+                if (pBmp != null && !pBmp.isRecycled) {
+                    runCatching { pBmp.recycle() }
+                }
             }
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
         }
     }
 
@@ -289,6 +362,7 @@ fun NativeVncContent(
                     AndroidView(
                         factory = { ctx ->
                             VncDesktopView(ctx).apply {
+                                vncViewInstance = this
                                 pointerIcon = nullPointerIcon
                                 isFocusable = true
                                 isFocusableInTouchMode = true
@@ -296,13 +370,13 @@ fun NativeVncContent(
                             }
                         },
                         update = { vncView ->
+                            vncViewInstance = vncView
                             vncView.pointerIcon = nullPointerIcon
                             vncView.setGamePointerCapture(gamePointerCapture)
                             vncView.updateState(
                                 clientId = clientId,
                                 bridge = nativeBridge,
                                 renderedBitmap = bmp,
-                                frameVersion = frameVersion,
                                 fbWidth = fbWidth,
                                 fbHeight = fbHeight,
                                 zoomScale = zoomScale,
@@ -328,13 +402,17 @@ fun NativeVncContent(
 
 class VncDesktopView(context: Context) : View(context) {
 
+    @Volatile
     private var clientId: Long = -1L
+    @Volatile
     private var bridge: NativeVncBridge? = null
+    @Volatile
     private var renderedBitmap: Bitmap? = null
-    private var frameVersion: Long = 0L
-
+    @Volatile
     private var fbWidth: Int = 1280
+    @Volatile
     private var fbHeight: Int = 720
+
     private var zoomScale: Float = 1f
     private var panOffsetX: Float = 0f
     private var panOffsetY: Float = 0f
@@ -441,7 +519,6 @@ class VncDesktopView(context: Context) : View(context) {
         clientId: Long,
         bridge: NativeVncBridge,
         renderedBitmap: Bitmap?,
-        frameVersion: Long,
         fbWidth: Int,
         fbHeight: Int,
         zoomScale: Float,
@@ -466,36 +543,35 @@ class VncDesktopView(context: Context) : View(context) {
         this.onRequestKeyboard = onRequestKeyboard
         this.onZoomChange = onZoomChange
         this.onPanChange = onPanChange
-
-        if (this.frameVersion != frameVersion) {
-            this.frameVersion = frameVersion
-            invalidate()
-        }
+        invalidate()
     }
 
     override fun onDraw(canvas: AndroidCanvas) {
         super.onDraw(canvas)
-        val bmp = renderedBitmap ?: return
-        val canvasWidth = width.toFloat()
-        val canvasHeight = height.toFloat()
-        if (canvasWidth <= 0f || canvasHeight <= 0f || fbWidth <= 0 || fbHeight <= 0) return
+        synchronized(bitmapLock) {
+            val bmp = renderedBitmap ?: return
+            if (bmp.isRecycled) return
+            val canvasWidth = width.toFloat()
+            val canvasHeight = height.toFloat()
+            if (canvasWidth <= 0f || canvasHeight <= 0f || fbWidth <= 0 || fbHeight <= 0) return
 
-        val scaleX = canvasWidth / fbWidth.toFloat()
-        val scaleY = canvasHeight / fbHeight.toFloat()
-        val baseScale = minOf(scaleX, scaleY)
-        val finalScale = baseScale * zoomScale
+            val scaleX = canvasWidth / fbWidth.toFloat()
+            val scaleY = canvasHeight / fbHeight.toFloat()
+            val baseScale = minOf(scaleX, scaleY)
+            val finalScale = baseScale * zoomScale
 
-        val imgWidth = fbWidth * finalScale
-        val imgHeight = fbHeight * finalScale
+            val imgWidth = fbWidth * finalScale
+            val imgHeight = fbHeight * finalScale
 
-        val offsetX = (canvasWidth - imgWidth) / 2f + panOffsetX
-        val offsetY = (canvasHeight - imgHeight) / 2f + panOffsetY
+            val offsetX = (canvasWidth - imgWidth) / 2f + panOffsetX
+            val offsetY = (canvasHeight - imgHeight) / 2f + panOffsetY
 
-        canvas.save()
-        canvas.translate(offsetX, offsetY)
-        canvas.scale(finalScale, finalScale)
-        canvas.drawBitmap(bmp, 0f, 0f, paint)
-        canvas.restore()
+            canvas.save()
+            canvas.translate(offsetX, offsetY)
+            canvas.scale(finalScale, finalScale)
+            canvas.drawBitmap(bmp, 0f, 0f, paint)
+            canvas.restore()
+        }
     }
 
     private fun mapScreenToFb(x: Float, y: Float): Pair<Int, Int> {

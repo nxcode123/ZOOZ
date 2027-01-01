@@ -47,6 +47,7 @@ import com.nxc.zooz.editor.model.*
 import com.nxc.zooz.editor.ui.components.ExplorerSidebar
 import com.nxc.zooz.editor.ui.components.ZoozCodeEditor
 import com.nxc.zooz.editor.ui.dialogs.*
+import com.nxc.zooz.editor.ui.dialogs.UnsavedChangesExitDialog
 import com.nxc.zooz.editor.ui.sheets.OpenTabsSheet
 import com.nxc.zooz.editor.ui.sheets.EditorCustomizationSheet
 import com.nxc.zooz.editor.theme.EditorThemeModel
@@ -75,6 +76,8 @@ fun EditorScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
 
     val editorSettings by EditorSettingsStore.getInstance(context).settingsState.collectAsStateWithLifecycle()
     val currentTheme = remember(editorSettings.themeId) {
@@ -88,6 +91,17 @@ fun EditorScreen(
     var showGoToLineDialog by remember { mutableStateOf(false) }
     var currentLine by remember { mutableStateOf(1) }
     var currentCol by remember { mutableStateOf(1) }
+
+    val handleExitRequest: () -> Unit = {
+        keyboardController?.hide()
+        focusManager.clearFocus()
+        val hasUnsavedChanges = uiState.tabs.any { it.isDirty }
+        if (!hasUnsavedChanges) {
+            onBack()
+        } else {
+            showExitDialog = true
+        }
+    }
 
     // Dialog states for context menu actions
     var contextMenuNode by remember { mutableStateOf<EditorFileNode?>(null) }
@@ -216,7 +230,7 @@ fun EditorScreen(
     }
 
     BackHandler {
-        showExitDialog = true
+        handleExitRequest()
     }
 
     if (uiState.pendingBinaryFileNode != null) {
@@ -238,11 +252,17 @@ fun EditorScreen(
     }
 
     if (showExitDialog) {
-        ExitDialog(
+        UnsavedChangesExitDialog(
             onDismiss = { showExitDialog = false },
-            onConfirm = {
+            onDiscardAndExit = {
                 showExitDialog = false
                 onBack()
+            },
+            onSaveAndExit = {
+                showExitDialog = false
+                viewModel.saveAllDirtyTabs(context) {
+                    onBack()
+                }
             }
         )
     }
@@ -459,7 +479,7 @@ fun EditorScreen(
                         actionIconContentColor = Color(0xFFE6EDF3)
                     ),
                     navigationIcon = {
-                        IconButton(onClick = { showExitDialog = true }) {
+                        IconButton(onClick = handleExitRequest) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Kembali")
                         }
                     },

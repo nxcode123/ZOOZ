@@ -1,11 +1,21 @@
 package com.nxc.zooz.editor.ui.dialogs
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nxc.zooz.editor.model.EditorFileNode
 import com.nxc.zooz.editor.model.FilePropertiesInfo
 import java.text.SimpleDateFormat
@@ -13,25 +23,105 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun ExitDialog(
+fun UnsavedChangesExitDialog(
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onDiscardAndExit: () -> Unit,
+    onSaveAndExit: () -> Unit
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Keluar dari Editor?") },
-        text = { Text("Apakah Anda yakin ingin keluar?") },
-        confirmButton = {
-            TextButton(onClick = onConfirm) {
-                Text("Ya", color = MaterialTheme.colorScheme.error)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Batal")
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            shape = RoundedCornerShape(14.dp),
+            color = Color(0xFF141A24),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Text(
+                    text = "Ada perubahan belum disimpan",
+                    style = TextStyle(
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFE6EDF3)
+                    )
+                )
+                Text(
+                    text = "File yang sedang diedit memiliki perubahan yang belum disimpan. Simpan sebelum keluar?",
+                    style = TextStyle(
+                        fontSize = 13.sp,
+                        color = Color(0xFF8B98A9)
+                    )
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // 1. Batal
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onDismiss),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Batal",
+                            style = TextStyle(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFCBD5E1)
+                            )
+                        )
+                    }
+                    // 2. Buang & Keluar
+                    Box(
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFFF43F5E).copy(alpha = 0.12f))
+                            .border(1.dp, Color(0xFFF43F5E).copy(alpha = 0.30f), RoundedCornerShape(8.dp))
+                            .clickable(onClick = onDiscardAndExit),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Buang & Keluar",
+                            style = TextStyle(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFF43F5E)
+                            )
+                        )
+                    }
+                    // 3. Simpan & Keluar
+                    Box(
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF22D3EE))
+                            .clickable(onClick = onSaveAndExit),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Simpan & Keluar",
+                            style = TextStyle(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF0B0F17)
+                            )
+                        )
+                    }
+                }
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -257,4 +347,3 @@ fun GoToLineDialog(
         }
     )
 }
-

@@ -41,7 +41,7 @@ Dapatkan APK resmi ZOOZ melalui kanal terpercaya di bawah ini:
 
 | Kanal | Tautan | Keterangan |
 | :--- | :--- | :--- |
-| **GitHub Releases** | [Unduh v1.0.0](https://github.com/nxcode123/ZOOZProject/releases/latest) | Biner resmi terbaru & changelog |
+| **GitHub Releases** | [Unduh Update](https://github.com/nxcode123/ZOOZProject/releases/) | Biner resmi terbaru & changelog |
 | **NXC Store** | [Kunjungi Toko](https://nxc-store.vercel.app) | Alternatif distribusi aplikasi |
 
 > **⚠️ Catatan Keamanan**: Selalu unduh instalasi APK dari rilis resmi di atas untuk menjamin integritas biner native (`zooz-backend`) dan keamanan perangkat Anda.

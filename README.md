@@ -48,6 +48,16 @@ Dapatkan APK resmi ZOOZ melalui tautan di bawah ini:
 
 ---
 
+## 📱 Tangkapan Layar (Screenshots)
+
+<p align="center">
+  <img width="260" alt="ZOOZ Screenshot 1" src="https://github.com/user-attachments/assets/4959ac4b-5e52-45db-9bf1-9b8473f289f5" />
+  <img width="260" alt="ZOOZ Screenshot 2" src="https://github.com/user-attachments/assets/183ed21b-6c00-4c60-9a76-360acd467f33" />
+  <img width="260" alt="ZOOZ Screenshot 3" src="https://github.com/user-attachments/assets/09ca12e1-3d05-4f63-8f90-90cc21a54b28" />
+</p>
+
+---
+
 ## 🏗️ Arsitektur & Tech Stack
 
 - **Multi-Module Clean Architecture**: Berbasis Feature-based Modularization (`:app`, `:core:common`, `:core:container`, `:core:nativebridge`, `:core:testing`, `:core:ui`, `:feature:home`, `:feature:settings`, `:feature:wizard`, `:feature:terminal`, `:feature:editor`, `:feature:browser`, `:feature:gui`).
@@ -97,13 +107,6 @@ ZOOZ menggunakan berbagai pustaka dan komponen open-source pihak ketiga:
 
 - **Distribusi Image Linux**: Disediakan oleh [Linux Containers](https://images.linuxcontainers.org/) dengan infrastruktur yang disponsori oleh [Zabbly](https://zabbly.com/).
 - **Sumber Ekstensi .vsix**: [Open VSX Registry](https://open-vsx.org/) & [VSIX Download](https://vsixdownload.tech/).
-
----
-
-## 📱 Tangkapan Layar (Screenshots)
-
-<!-- [Placeholder Screenshot Home / Terminal / Editor / Desktop] -->
-<!-- Silakan tambahkan screenshot asli perangkat di sini setelah deployment. -->
 
 ---
 

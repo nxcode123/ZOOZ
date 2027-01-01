@@ -34,7 +34,7 @@ Dapatkan APK resmi ZOOZ melalui tautan di bawah ini:
 3. **Code Editor Native**
    - Text buffer berbasis pustaka Rust `ropey` dengan sistem bounded undo/redo (hingga 500 riwayat).
    - Syntax highlighting viewport-only yang sangat efisien, atomic save menggunakan `BufWriter`, container switcher, serta Smart Unsaved Guard.
-   - Mendukung impor ekstensi dan tema kustom (.vsix & .json).
+   - Mendukung impor ekstensi dan tema kustom (`.vsix` & `.json`).
 
 4. **Desktop Linux Native**
    - Klien RFB/VNC native (`vnc-rs`) dengan *Dirty-Rect Partial Copy*, zero-alloc render loop, dan pengaturan *adaptive FPS*.
@@ -60,7 +60,7 @@ Dapatkan APK resmi ZOOZ melalui tautan di bawah ini:
 
 ## 🏗️ Arsitektur & Tech Stack
 
-- **Multi-Module Clean Architecture**: Berbasis Feature-based Modularization (`:app`, `:core:common`, `:core:container`, `:core:nativebridge`, `:core:testing`, `:core:ui`, `:feature:home`, `:feature:settings`, `:feature:wizard`, `:feature:terminal`, `:feature:editor`, `:feature:browser`, `:feature:gui`).
+- **Multi-Module Clean Architecture**: Berbasis Feature-based Modularization (`:app`, `:core:common`, `:core:container`, `:core:nativebridge`, `:core:testing`, `:core:ui`, `:feature:browser`, `:feature:editor`, `:feature:gui`, `:feature:home`, `:feature:settings`, `:feature:terminal`, `:feature:wizard`).
 - **UI Framework**: Kotlin + Jetpack Compose Material 3 dengan palet warna *Dark Slate Glass* (`#0B0F17` / `#141A24`) dan performa optimal tanpa efek *blur* berat.
 - **Native Backend**: Pustaka Rust (`native/crates/zooz-backend`) yang dikompilasi khusus untuk arsitektur `arm64-v8a` dan `armeabi-v7a` dengan *16 KB ELF page alignment*.
 

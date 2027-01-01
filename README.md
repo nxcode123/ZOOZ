@@ -103,8 +103,9 @@ ZOOZ menggunakan berbagai pustaka dan komponen open-source pihak ketiga:
 ## 📱 Tangkapan Layar (Screenshots)
 
 <!-- [Placeholder Screenshot Home / Terminal / Editor / Desktop] -->
-<!-- Silakan tambahkan screenshot asli perangkat di sini setelah deployment. -->
-
+<img width="1080" height="2388" alt="Screenshot_20270101_090714" src="https://github.com/user-attachments/assets/4959ac4b-5e52-45db-9bf1-9b8473f289f5" />
+<img width="1080" height="2388" alt="Screenshot_20270101_090806" src="https://github.com/user-attachments/assets/183ed21b-6c00-4c60-9a76-360acd467f33" />
+<img width="1080" height="2388" alt="Screenshot_20270101_090823" src="https://github.com/user-attachments/assets/09ca12e1-3d05-4f63-8f90-90cc21a54b28" />
 ---
 
 **Kabeh Dulur | All U Need | NXC Dev** — Lisensi [GNU GPL-3.0](LICENSE).
